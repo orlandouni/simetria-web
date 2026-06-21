@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
 import type { Schema } from "../../../amplify/data/resource";
 import { client } from "@/lib/amplifyClient";
+import { getUrl } from "aws-amplify/storage";
 
 type PortfolioItem = Schema["PortfolioItem"]["type"];
 
@@ -31,20 +32,37 @@ export default function PortafolioPage() {
     });
   }, []);
 
-  const photos: Photo[] = useMemo(
-    () =>
-      projects.flatMap((p) =>
-        (p.imageUrls ?? [])
-          .filter((url): url is string => !!url)
-          .map((url, i) => ({
+  const [photos, setPhotos] = useState<Photo[]>([]);
+
+useEffect(() => {
+  async function load() {
+    const { data } = await client.models.PortfolioItem.list();
+    setProjects(data);
+
+    const resolved: Photo[] = [];
+    for (const p of data) {
+      const paths = (p.imageUrls ?? []).filter(
+        (x): x is string => !!x
+      );
+      for (let i = 0; i < paths.length; i++) {
+        try {
+          const { url } = await getUrl({ path: paths[i] });
+          resolved.push({
             key: `${p.id}-${i}`,
-            url,
+            url: url.toString(),
             name: p.name,
             category: p.category,
-          }))
-      ),
-    [projects]
-  );
+          });
+        } catch (err) {
+          console.error("Error resolviendo imagen:", err);
+        }
+      }
+    }
+    setPhotos(resolved);
+    setLoading(false);
+  }
+  load();
+}, []);
 
   const clients = useMemo(
     () => ["Todos", ...Array.from(new Set(projects.map((p) => p.name)))],

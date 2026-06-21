@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getCurrentUser, signOut } from "aws-amplify/auth";
 
-import { uploadData, getUrl } from "aws-amplify/storage";
+import { uploadData } from "aws-amplify/storage";
 import type { Schema } from "../../../amplify/data/resource";
 
 import { client } from "@/lib/amplifyClient";
@@ -69,8 +69,7 @@ export default function AdminPage() {
         setProgress(`Subiendo ${i + 1} de ${files.length}...`);
         const path = `portafolio/${Date.now()}-${file.name}`;
         await uploadData({ path, data: file }).result;
-        const { url } = await getUrl({ path });
-        uploadedUrls.push(url.toString());
+        uploadedUrls.push(path);
       }
 
       await client.models.PortfolioItem.create(
