@@ -1,10 +1,33 @@
 import { defineBackend } from "@aws-amplify/backend";
+import { Policy, PolicyStatement } from "aws-cdk-lib/aws-iam";
+import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
+import { StartingPosition } from "aws-cdk-lib/aws-lambda";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
 import { storage } from "./storage/resource";
+import { notifyContact } from "./functions/notify-contact/resource";
 
-defineBackend({
+const backend = defineBackend({
   auth,
   data,
   storage,
+  notifyContact,
 });
+
+backend.notifyContact.resources.lambda.role?.attachInlinePolicy(
+  new Policy(backend.notifyContact.resources.lambda, "SesSendPolicy", {
+    statements: [
+      new PolicyStatement({
+        actions: ["ses:SendEmail", "ses:SendRawEmail"],
+        resources: ["*"],
+      }),
+    ],
+  })
+);
+
+const contactTable = backend.data.resources.tables["ContactSubmission"];
+backend.notifyContact.resources.lambda.addEventSource(
+  new DynamoEventSource(contactTable, {
+    startingPosition: StartingPosition.LATEST,
+  })
+);

@@ -11,6 +11,17 @@ const schema = a.schema({
       allow.publicApiKey().to(["read"]),
       allow.authenticated().to(["create", "read", "update", "delete"]),
     ]),
+
+  ContactSubmission: a
+    .model({
+      name: a.string().required(),
+      email: a.string().required(),
+      message: a.string().required(),
+    })
+    .authorization((allow) => [
+      allow.publicApiKey().to(["create"]),
+      allow.authenticated().to(["read", "delete"]),
+    ]),
 });
 
 export type Schema = ClientSchema<typeof schema>;

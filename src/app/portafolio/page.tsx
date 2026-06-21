@@ -3,10 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
-import { generateClient } from "aws-amplify/data";
 import type { Schema } from "../../../amplify/data/resource";
-
-const client = generateClient<Schema>();
+import { client } from "@/lib/amplifyClient";
 
 type PortfolioItem = Schema["PortfolioItem"]["type"];
 
