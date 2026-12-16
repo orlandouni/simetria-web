@@ -20,6 +20,12 @@ backend.auth.resources.cfnResources.cfnUserPool.adminCreateUserConfig = {
   allowAdminCreateUserOnly: true,
 };
 
+// La API key original venció y AppSync la borró, así que CloudFormation ya no
+// puede actualizarla. Con un ID lógico nuevo se crea una llave nueva en su lugar.
+backend.data.resources.cfnResources.cfnApiKey?.overrideLogicalId(
+  "amplifyDataGraphQLAPIDefaultApiKey2026"
+);
+
 backend.notifyContact.resources.lambda.role?.attachInlinePolicy(
   new Policy(backend.notifyContact.resources.lambda, "SesSendPolicy", {
     statements: [
