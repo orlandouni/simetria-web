@@ -3,6 +3,9 @@ import { defineFunction } from "@aws-amplify/backend";
 export const sendEmail = defineFunction({
   name: "send-email",
   entry: "./handler.ts",
+  // Va en el stack de datos porque es un resolver de la API. Si queda en el
+  // stack de funciones se forma una dependencia circular con notify-contact.
+  resourceGroupName: "data",
   environment: {
     // Remitente verificado en SES. Para que los correos lleguen bien a tus
     // clientes, verifica tu dominio en SES y cambia esto a algo como
