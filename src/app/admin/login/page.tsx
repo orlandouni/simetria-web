@@ -61,12 +61,12 @@ export default function AdminLoginPage() {
         className="w-full max-w-sm rounded-sm border border-ink/10 bg-card p-8 shadow-sm"
       >
         <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-          Admin
+          SIMETRÍA
         </h1>
         <p className="mt-1 text-sm text-ink/60">
           {needsNewPassword
             ? "Establece una nueva contraseña."
-            : "Inicia sesión para gestionar el portafolio."}
+            : "Inicia sesión con el correo que te dio la agencia."}
         </p>
 
         <div className="mt-6 space-y-4">

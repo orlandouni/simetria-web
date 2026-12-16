@@ -12,5 +12,10 @@ export const storage = defineStorage({
     "contenido/*": [
       allow.groups(["admin", "community", "disenador", "creador", "fotografo"]).to(["read", "write", "delete"]),
     ],
+    // Comprobantes de pago que suben los clientes desde su portal
+    "portal/{entity_id}/*": [
+      allow.entity("identity").to(["read", "write"]),
+      allow.groups(["admin"]).to(["read", "delete"]),
+    ],
   }),
 });

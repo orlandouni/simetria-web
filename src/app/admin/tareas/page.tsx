@@ -15,13 +15,15 @@ import {
   PRIORITIES,
   ROLES,
   TASK_STATUSES,
+  TASK_TYPES,
   findOption,
   formatDate,
   labelOf,
   toISODate,
 } from "@/lib/admin/constants";
 import { useSession } from "@/lib/admin/session";
-import { Badge, Button, Card, Empty, Field, Modal, PageHeader, inputClass } from "@/components/admin/ui";
+import { Badge, Button, Card, Empty, PageHeader, inputClass } from "@/components/admin/ui";
+import { Deliverables, DeliveryModal, TaskModal } from "@/components/admin/TaskModal";
 
 type View = "mias" | "revisar" | "todas";
 
@@ -35,6 +37,8 @@ export default function TareasPage() {
   const [person, setPerson] = useState("todos");
   const [showDone, setShowDone] = useState(false);
   const [editing, setEditing] = useState<Task | "new" | null>(null);
+  const [delivering, setDelivering] = useState<Task | null>(null);
+  const [typeFilter, setTypeFilter] = useState("todos");
   const [today] = useState(() => toISODate(new Date()));
 
   const load = useCallback(async () => {
@@ -64,6 +68,7 @@ export default function TareasPage() {
         if (view === "mias" && !isMine(t)) return false;
         if (view === "revisar" && t.status !== "revision") return false;
         if (person !== "todos" && t.assigneeId !== person) return false;
+        if (typeFilter !== "todos" && (t.type ?? "otro") !== typeFilter) return false;
         if (!showDone && t.status === "completada" && view !== "revisar") return false;
         return true;
       })
@@ -74,7 +79,7 @@ export default function TareasPage() {
         return (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999");
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, view, person, showDone, session.ownerKey]);
+  }, [tasks, view, person, showDone, typeFilter, session.ownerKey]);
 
   const pendingReview = tasks.filter((t) => t.status === "revision").length;
   const myOpen = tasks.filter((t) => isMine(t) && t.status !== "completada").length;
@@ -83,12 +88,6 @@ export default function TareasPage() {
     const { errors } = await adminClient.models.Task.update({ id: t.id, ...changes });
     if (errors) alert("Error: " + errorMessage(errors));
     await load();
-  }
-
-  async function sendToReview(t: Task) {
-    const note = prompt("¿Quieres dejar una nota de entrega? (link al archivo, comentarios...)", t.deliveryNote ?? "");
-    if (note === null) return;
-    await update(t, { status: "revision", deliveryNote: note.trim() || null });
   }
 
   async function returnTask(t: Task) {
@@ -143,6 +142,14 @@ export default function TareasPage() {
             ))}
           </select>
         )}
+        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={`${inputClass} mt-0 w-auto`}>
+          <option value="todos">Todos los tipos</option>
+          {TASK_TYPES.map((t) => (
+            <option key={t.value} value={t.value}>
+              {t.label}
+            </option>
+          ))}
+        </select>
         <label className="flex items-center gap-2 text-xs text-ink/60">
           <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
           Mostrar completadas
@@ -167,6 +174,7 @@ export default function TareasPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-display text-base font-bold text-ink">{t.title}</h3>
+                      <Badge option={findOption(TASK_TYPES, t.type ?? "otro")} />
                       <Badge option={findOption(TASK_STATUSES, t.status)} />
                       {t.priority === "alta" && <Badge option={findOption(PRIORITIES, "alta")} />}
                       {t.extra && (
@@ -181,10 +189,14 @@ export default function TareasPage() {
                       {t.dueDate && (
                         <span className={overdue ? "font-semibold text-red-600" : ""}>
                           {" "}
-                          · Entrega {formatDate(t.dueDate)}
+                          · {t.type === "fotoshoot" || t.type === "reunion" ? "" : "Entrega "}
+                          {formatDate(t.dueDate)}
+                          {t.startTime ? ` ${t.startTime}` : ""}
+                          {t.endTime ? `–${t.endTime}` : ""}
                           {overdue ? " (vencida)" : ""}
                         </span>
                       )}
+                      {t.location && <span> · {t.location}</span>}
                     </p>
                     {t.description && <p className="mt-2 whitespace-pre-line text-sm text-ink/70">{t.description}</p>}
                     {t.feedback && t.status !== "completada" && (
@@ -192,11 +204,7 @@ export default function TareasPage() {
                         <b>Correcciones:</b> {t.feedback}
                       </p>
                     )}
-                    {t.deliveryNote && (
-                      <p className="mt-2 rounded-sm bg-paper p-2 text-sm text-ink/70">
-                        <b>Nota de entrega:</b> {t.deliveryNote}
-                      </p>
-                    )}
+                    <Deliverables task={t} />
                   </div>
 
                   <div className="flex flex-wrap gap-2">
@@ -206,7 +214,7 @@ export default function TareasPage() {
                       </Button>
                     )}
                     {mine && (t.status === "pendiente" || t.status === "en_progreso") && (
-                      <Button onClick={() => sendToReview(t)}>Enviar a revisión</Button>
+                      <Button onClick={() => setDelivering(t)}>Entregar</Button>
                     )}
                     {session.isAdmin && t.status === "revision" && (
                       <>
@@ -251,144 +259,16 @@ export default function TareasPage() {
           }}
         />
       )}
-    </>
-  );
-}
-
-function TaskModal({
-  task,
-  members,
-  clients,
-  onClose,
-  onSaved,
-}: {
-  task?: Task;
-  members: TeamMember[];
-  clients: Client[];
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const session = useSession();
-  const [title, setTitle] = useState(task?.title ?? "");
-  const [description, setDescription] = useState(task?.description ?? "");
-  const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? (session.isAdmin ? "" : session.memberId));
-  const [clientId, setClientId] = useState(task?.clientId ?? "");
-  const [dueDate, setDueDate] = useState(task?.dueDate ?? "");
-  const [priority, setPriority] = useState(task?.priority ?? "normal");
-  const [saving, setSaving] = useState(false);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const member = members.find((m) => m.id === assigneeId);
-    const assigneeOwner = session.isAdmin ? member?.owner : session.ownerKey;
-    if (!assigneeOwner) {
-      alert("Esa persona todavía no completa su perfil en el panel.");
-      return;
-    }
-    setSaving(true);
-    const payload = {
-      title: title.trim(),
-      description: description.trim() || null,
-      assigneeId: session.isAdmin ? assigneeId : session.memberId,
-      assigneeOwner,
-      clientId: clientId || null,
-      dueDate: dueDate || null,
-      priority,
-    };
-    try {
-      const res = task
-        ? await adminClient.models.Task.update({ id: task.id, ...payload })
-        : await adminClient.models.Task.create({
-            ...payload,
-            status: "pendiente",
-            extra: !session.isAdmin,
-          });
-      if (res.errors) throw res.errors;
-      onSaved();
-    } catch (err) {
-      alert("Error al guardar: " + errorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!task || !confirm(`¿Eliminar la tarea "${task.title}"?`)) return;
-    const { errors } = await adminClient.models.Task.delete({ id: task.id });
-    if (errors) alert("Error al eliminar: " + errorMessage(errors));
-    else onSaved();
-  }
-
-  return (
-    <Modal title={task ? "Editar tarea" : session.isAdmin ? "Nueva tarea" : "Tarea extra"} onClose={onClose}>
-      {!session.isAdmin && !task && (
-        <p className="mb-4 text-sm text-ink/60">
-          Registra algo extra que hiciste o vas a hacer. Quedará a tu nombre y pasará por revisión.
-        </p>
+      {delivering && (
+        <DeliveryModal
+          task={delivering}
+          onClose={() => setDelivering(null)}
+          onSaved={async () => {
+            setDelivering(null);
+            await load();
+          }}
+        />
       )}
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <Field label="Qué hay que hacer *">
-          <input required value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
-        </Field>
-        <Field label="Detalles">
-          <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {session.isAdmin && (
-            <Field label="Responsable *">
-              <select required value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className={inputClass}>
-                <option value="" disabled>
-                  Elige a alguien
-                </option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} · {labelOf(ROLES, m.role)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-          <Field label="Cliente">
-            <select value={clientId} onChange={(e) => setClientId(e.target.value)} className={inputClass}>
-              <option value="">Interno / sin cliente</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Fecha de entrega">
-            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputClass} />
-          </Field>
-          <Field label="Prioridad">
-            <select value={priority} onChange={(e) => setPriority(e.target.value)} className={inputClass}>
-              {PRIORITIES.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        <div className="flex justify-between gap-2">
-          <div>
-            {task && session.isAdmin && (
-              <Button type="button" variant="danger" onClick={handleDelete}>
-                Eliminar
-              </Button>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {saving ? "Guardando..." : "Guardar"}
-            </Button>
-          </div>
-        </div>
-      </form>
-    </Modal>
+    </>
   );
 }

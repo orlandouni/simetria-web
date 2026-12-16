@@ -8,6 +8,7 @@ import { defineAuth } from "@aws-amplify/backend";
  *  - disenador: diseñadora (calendario, clientes en lectura).
  *  - creador: creador de contenido (calendario, clientes en lectura).
  *  - fotografo: fotógrafo (calendario, clientes en lectura).
+ *  - cliente: clientes de la agencia; solo entran a /portal.
  * El registro público está desactivado en backend.ts: los usuarios se crean
  * desde la consola de Cognito y se agregan a su grupo.
  * @see https://docs.amplify.aws/gen2/build-a-backend/auth
@@ -16,5 +17,5 @@ export const auth = defineAuth({
   loginWith: {
     email: true,
   },
-  groups: ["admin", "community", "disenador", "creador", "fotografo"],
+  groups: ["admin", "community", "disenador", "creador", "fotografo", "cliente"],
 });

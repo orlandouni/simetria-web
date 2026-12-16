@@ -18,6 +18,7 @@ import {
   Wallet,
   FileText,
   UserCog,
+  KanbanSquare,
 } from "lucide-react";
 import "@/lib/amplifyClient";
 import { adminClient, errorMessage, listAll } from "@/lib/admin/client";
@@ -32,6 +33,7 @@ const nav = [
   { href: "/admin/clientes", section: "clientes", label: "Clientes", icon: Users },
   { href: "/admin/contenido", section: "contenido", label: "Calendario", icon: CalendarDays },
   { href: "/admin/reportes", section: "reportes", label: "Reportes", icon: BarChart3 },
+  { href: "/admin/proyectos", section: "proyectos", label: "Proyectos y tickets", icon: KanbanSquare },
   { href: "/admin/cobros", section: "cobros", label: "Cobros", icon: Wallet },
   { href: "/admin/cotizaciones", section: "cotizaciones", label: "Cotizaciones", icon: FileText },
   { href: "/admin/equipo", section: "equipo", label: "Equipo", icon: UserCog },
@@ -85,6 +87,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           isAdmin: role === "admin",
         };
         if (cancelled) return;
+        if (!role && groups.includes("cliente")) {
+          router.replace("/portal");
+          return;
+        }
         if (!role) {
           setSession(base);
           setState("forbidden");

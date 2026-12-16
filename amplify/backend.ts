@@ -7,6 +7,7 @@ import { data } from "./data/resource";
 import { storage } from "./storage/resource";
 import { notifyContact } from "./functions/notify-contact/resource";
 import { sendEmail } from "./functions/send-email/resource";
+import { portal } from "./functions/portal/resource";
 
 const backend = defineBackend({
   auth,
@@ -14,6 +15,7 @@ const backend = defineBackend({
   storage,
   notifyContact,
   sendEmail,
+  portal,
 });
 
 // Desactivar el registro público: solo un administrador puede crear usuarios
@@ -48,6 +50,16 @@ backend.sendEmail.resources.lambda.role?.attachInlinePolicy(
       }),
     ],
   })
+);
+
+// El portal firma links temporales de los artes para que el cliente los vea,
+// y lee los comprobantes. Solo lectura del bucket.
+backend.storage.resources.bucket.grantRead(backend.portal.resources.lambda);
+backend.portal.addEnvironment("MEDIA_BUCKET", backend.storage.resources.bucket.bucketName);
+// Datos para pagar que se muestran en el portal (edítalos aquí)
+backend.portal.addEnvironment(
+  "PAYMENT_INFO",
+  "Transferencia a: [Banco] · CLABE [000000000000000000] · A nombre de [Titular]. Envía tu comprobante desde este portal."
 );
 
 const contactTable = backend.data.resources.tables["ContactSubmission"];

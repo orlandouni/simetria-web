@@ -16,7 +16,7 @@ export default function Navbar() {
   const pathname = usePathname();
 
   // El panel de administración tiene su propio menú
-  if (pathname?.startsWith("/admin")) return null;
+  if (pathname?.startsWith("/admin") || pathname?.startsWith("/portal")) return null;
 
   return (
     <header className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">

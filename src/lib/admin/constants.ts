@@ -150,3 +150,45 @@ export const PRIORITIES: Option[] = [
   { value: "normal", label: "Normal", color: "bg-azul/10 text-azul border-azul/30" },
   { value: "alta", label: "Alta", color: "bg-red-50 text-red-700 border-red-300" },
 ];
+
+export const TASK_TYPES: Option[] = [
+  { value: "publicacion", label: "Publicación", color: "bg-azul/10 text-azul border-azul/30" },
+  { value: "contenido", label: "Creación de contenido", color: "bg-amber-50 text-amber-700 border-amber-300" },
+  { value: "fotoshoot", label: "Fotoshoot", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
+  { value: "diseno", label: "Diseño", color: "bg-pink-50 text-pink-700 border-pink-300" },
+  { value: "web", label: "Actualización de página", color: "bg-violet-50 text-violet-700 border-violet-300" },
+  { value: "reunion", label: "Reunión", color: "bg-sky-50 text-sky-700 border-sky-300" },
+  { value: "otro", label: "Otro", color: "bg-ink/5 text-ink/60 border-ink/15" },
+];
+
+// ---------- Proyectos y tickets ----------
+export const PROJECT_STATUSES: Option[] = [
+  { value: "planeacion", label: "Planeación", color: "bg-ink/5 text-ink/60 border-ink/15" },
+  { value: "diseno", label: "Diseño", color: "bg-pink-50 text-pink-700 border-pink-300" },
+  { value: "desarrollo", label: "Desarrollo", color: "bg-amber-50 text-amber-700 border-amber-300" },
+  { value: "revision", label: "Revisión del cliente", color: "bg-violet-50 text-violet-700 border-violet-300" },
+  { value: "publicado", label: "Publicado", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
+  { value: "pausado", label: "Pausado", color: "bg-ink/5 text-ink/40 border-ink/15" },
+];
+
+export const PROJECT_KINDS: Option[] = [
+  { value: "web", label: "Sitio web", color: "" },
+  { value: "landing", label: "Landing page", color: "" },
+  { value: "tienda", label: "Tienda en línea", color: "" },
+  { value: "app", label: "App / sistema", color: "" },
+  { value: "otro", label: "Otro", color: "" },
+];
+
+export const TICKET_STATUSES: Option[] = [
+  { value: "abierto", label: "Abierto", color: "bg-red-50 text-red-700 border-red-300" },
+  { value: "en_progreso", label: "En progreso", color: "bg-amber-50 text-amber-700 border-amber-300" },
+  { value: "esperando_cliente", label: "Esperando al cliente", color: "bg-violet-50 text-violet-700 border-violet-300" },
+  { value: "resuelto", label: "Resuelto", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
+];
+
+export const TICKET_KINDS: Option[] = [
+  { value: "cambio", label: "Cambio", color: "" },
+  { value: "falla", label: "Falla", color: "" },
+  { value: "contenido", label: "Contenido", color: "" },
+  { value: "otro", label: "Otro", color: "" },
+];

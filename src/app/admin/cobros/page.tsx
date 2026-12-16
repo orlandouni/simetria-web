@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Mail, MessageCircle, Plus } from "lucide-react";
+import { getUrl } from "aws-amplify/storage";
 import {
   adminClient,
   errorMessage,
@@ -228,6 +229,19 @@ export default function CobrosPage() {
                           {p.method ? ` · ${labelOf(PAYMENT_METHODS, p.method)}` : ""}
                           {p.reference ? ` · ${p.reference}` : ""}
                         </span>
+                      )}
+                      {p.receiptPath && (
+                        <button
+                          onClick={async () => {
+                            const { url } = await getUrl({ path: p.receiptPath! });
+                            window.open(url.toString(), "_blank");
+                          }}
+                          className="block text-xs font-semibold text-emerald-700 hover:underline"
+                        >
+                          Ver comprobante del cliente
+                          {p.receiptAt ? ` (${new Date(p.receiptAt).toLocaleDateString("es-MX")})` : ""}
+                          {p.receiptNote ? `: ${p.receiptNote}` : ""}
+                        </button>
                       )}
                       {p.lastReminderAt && p.status !== "pagado" && (
                         <span className="block text-xs text-ink/40">

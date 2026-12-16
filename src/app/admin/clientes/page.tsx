@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, BarChart3, Pencil, Trash2, Plus } from "lucide-react";
+import { CalendarDays, BarChart3, Pencil, Trash2, Plus, KeyRound } from "lucide-react";
 import { adminClient, errorMessage, listAll, listClients, type Client } from "@/lib/admin/client";
 import { useSession } from "@/lib/admin/session";
 import { CLIENT_STATUSES, SERVICES, findOption, formatDate, labelOf, money } from "@/lib/admin/constants";
 import ClientForm, { draftFromClient, emptyClientDraft } from "@/components/admin/ClientForm";
+import PortalAccessModal from "@/components/admin/PortalAccessModal";
 import { Badge, Button, Card, Empty, Modal, PageHeader, Stat, inputClass } from "@/components/admin/ui";
 
 export default function ClientesPage() {
@@ -16,6 +17,7 @@ export default function ClientesPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("activo");
   const [editing, setEditing] = useState<Client | "new" | null>(null);
+  const [portalFor, setPortalFor] = useState<Client | null>(null);
 
   async function load() {
     setClients(await listClients(session.isAdmin));
@@ -239,11 +241,21 @@ export default function ClientesPage() {
                 >
                   <BarChart3 size={14} /> Reportes
                 </Link>
+                {session.isAdmin && (
+                  <button
+                    onClick={() => setPortalFor(c)}
+                    className="flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/70 hover:border-azul hover:text-azul"
+                  >
+                    <KeyRound size={14} /> Portal del cliente
+                  </button>
+                )}
               </div>
             </Card>
           ))
         )}
       </div>
+
+      {portalFor && <PortalAccessModal client={portalFor} onClose={() => setPortalFor(null)} />}
 
       {editing && (
         <Modal

@@ -11,6 +11,7 @@ import {
   type Lead,
   type Payment,
   type Task,
+  type Ticket,
 } from "@/lib/admin/client";
 import {
   NETWORKS,
@@ -33,6 +34,8 @@ type Data = {
   posts: ContentPost[];
   tasks: Task[];
   payments: Payment[];
+  tickets: Ticket[];
+  changes: ContentPost[];
 };
 
 export default function AdminHome() {
@@ -57,8 +60,23 @@ export default function AdminHome() {
       admin
         ? listAll((nextToken) => adminClient.models.Payment.list({ nextToken }))
         : Promise.resolve([] as Payment[]),
-    ]).then(([clients, leads, posts, tasks, payments]) =>
+      admin
+        ? listAll((nextToken) =>
+            adminClient.models.Ticket.list({ filter: { status: { ne: "resuelto" } }, nextToken })
+          )
+        : Promise.resolve([] as Ticket[]),
+      admin
+        ? listAll((nextToken) =>
+            adminClient.models.ContentPost.list({
+              filter: { clientApproval: { eq: "cambios" }, status: { eq: "diseno" } },
+              nextToken,
+            })
+          )
+        : Promise.resolve([] as ContentPost[]),
+    ]).then(([clients, leads, posts, tasks, payments, tickets, changes]) =>
       setData({
+        tickets,
+        changes,
         clients,
         leads,
         posts: posts.sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? ""))),
@@ -70,7 +88,7 @@ export default function AdminHome() {
 
   if (!data) return <Empty>Cargando resumen...</Empty>;
 
-  const { clients, leads, posts, tasks, payments } = data;
+  const { clients, leads, posts, tasks, payments, tickets, changes } = data;
   const clientName = (id?: string | null) => clients.find((c) => c.id === id)?.name ?? "";
   const myTasks = tasks
     .filter((t) => t.assigneeOwner === session.ownerKey && t.status !== "completada")
@@ -302,6 +320,41 @@ export default function AdminHome() {
                 ))}
             </ul>
           )}
+        </Card>
+
+        <Card>
+          <h2 className="font-display text-lg font-bold">Desde el portal de clientes</h2>
+          {(() => {
+            const receipts = payments.filter((p) => p.receiptPath && p.status === "pendiente");
+            const portalTickets = tickets.filter((t) => t.fromPortal && t.status === "abierto");
+            if (receipts.length + portalTickets.length + changes.length === 0)
+              return <Empty>Nada nuevo de tus clientes.</Empty>;
+            return (
+              <ul className="mt-3 divide-y divide-ink/10 text-sm">
+                {receipts.map((p) => (
+                  <li key={p.id} className="py-2">
+                    <Link href="/admin/cobros" className="hover:underline">
+                      💳 <b>{clientName(p.clientId)}</b> subió comprobante de {p.concept} ({money(p.amount)})
+                    </Link>
+                  </li>
+                ))}
+                {changes.map((p) => (
+                  <li key={p.id} className="py-2">
+                    <Link href={`/admin/contenido?cliente=${p.clientId}`} className="hover:underline">
+                      ✏️ <b>{clientName(p.clientId)}</b> pidió cambios en &quot;{p.title}&quot;
+                    </Link>
+                  </li>
+                ))}
+                {portalTickets.map((t) => (
+                  <li key={t.id} className="py-2">
+                    <Link href="/admin/proyectos" className="hover:underline">
+                      🎫 <b>{clientName(t.clientId)}</b> abrió el ticket &quot;{t.title}&quot;
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
         </Card>
 
         {myTasks.length > 0 && myTasksCard}

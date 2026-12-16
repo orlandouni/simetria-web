@@ -11,13 +11,17 @@ import {
   listClients,
   type Client,
   type ContentPost,
+  type Task,
   type TeamMember,
 } from "@/lib/admin/client";
+import { TaskDetails, TaskModal } from "@/components/admin/TaskModal";
 import { useSession } from "@/lib/admin/session";
 import {
   NETWORKS,
   POST_FORMATS,
   POST_STATUSES,
+  TASK_STATUSES,
+  TASK_TYPES,
   findOption,
   labelOf,
   monthKey,
@@ -45,45 +49,68 @@ function Calendario() {
   const [clients, setClients] = useState<Client[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [posts, setPosts] = useState<ContentPost[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [view, setView] = useState<"calendario" | "lista">("calendario");
+  const [show, setShow] = useState<"todo" | "publicaciones" | "actividades">("todo");
+  const [person, setPerson] = useState(session.isAdmin ? "todos" : "yo");
   const [statusFilter, setStatusFilter] = useState("todos");
   const [editing, setEditing] = useState<{ post?: ContentPost; date?: string } | null>(null);
+  const [editingTask, setEditingTask] = useState<{ task?: Task; date?: string } | null>(null);
+  const [viewingTask, setViewingTask] = useState<Task | null>(null);
+  const [choosing, setChoosing] = useState<string | null>(null);
 
-  const loadPosts = useCallback(async () => {
+  const load = useCallback(async () => {
     const [y, m] = month.split("-").map(Number);
     const first = `${month}-01`;
     const last = toISODate(new Date(y, m, 0));
-    const data = await listAll((nextToken) =>
-      adminClient.models.ContentPost.list({
-        filter: {
-          date: { between: [first, last] },
-          ...(clientFilter !== "todos" ? { clientId: { eq: clientFilter } } : {}),
-        },
-        nextToken,
-      })
-    );
-    setPosts(data.sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? ""))));
+    const byClient = clientFilter !== "todos" ? { clientId: { eq: clientFilter } } : {};
+    const [p, t] = await Promise.all([
+      listAll((nextToken) =>
+        adminClient.models.ContentPost.list({
+          filter: { date: { between: [first, last] }, ...byClient },
+          nextToken,
+        })
+      ),
+      listAll((nextToken) =>
+        adminClient.models.Task.list({
+          filter: { dueDate: { between: [first, last] }, ...byClient },
+          nextToken,
+        })
+      ),
+    ]);
+    setPosts(p.sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? ""))));
+    setTasks(t.sort((a, b) => ((a.dueDate ?? "") + (a.startTime ?? "")).localeCompare((b.dueDate ?? "") + (b.startTime ?? ""))));
     setLoading(false);
   }, [month, clientFilter]);
 
   useEffect(() => {
     listClients(session.isAdmin).then(setClients);
-    if (session.isAdmin)
-      listAll((nextToken) => adminClient.models.TeamMember.list({ nextToken })).then((m) =>
-        setMembers(m.filter((x) => x.active !== false && !!x.owner))
-      );
+    listAll((nextToken) => adminClient.models.TeamMember.list({ nextToken })).then((m) =>
+      setMembers(m.filter((x) => x.active !== false && !!x.owner).sort((a, b) => a.name.localeCompare(b.name, "es")))
+    );
   }, [session.isAdmin]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadPosts();
-  }, [loadPosts]);
+    load();
+  }, [load]);
 
   const clientById = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients]);
+  const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   const selectedClient = clientFilter !== "todos" ? clientById.get(clientFilter) : undefined;
-  const visible = posts.filter((p) => statusFilter === "todos" || p.status === statusFilter);
+
+  const visiblePosts =
+    show === "actividades" ? [] : posts.filter((p) => statusFilter === "todos" || p.status === statusFilter);
+  const visibleTasks =
+    show === "publicaciones"
+      ? []
+      : tasks.filter((t) => {
+          if (person === "yo") return t.assigneeOwner === session.ownerKey;
+          if (person !== "todos") return t.assigneeId === person;
+          return true;
+        });
 
   function setClient(id: string) {
     router.replace(id === "todos" ? "/admin/contenido" : `/admin/contenido?cliente=${id}`);
@@ -92,6 +119,12 @@ function Calendario() {
   function shiftMonth(delta: number) {
     const [y, m] = month.split("-").map(Number);
     setMonth(monthKey(new Date(y, m - 1 + delta, 1)));
+  }
+
+  function openTask(t: Task) {
+    const mine = t.assigneeOwner === session.ownerKey;
+    if (session.isAdmin || (mine && t.extra && t.status === "pendiente")) setEditingTask({ task: t });
+    else setViewingTask(t);
   }
 
   // Celdas del mes empezando en lunes
@@ -107,25 +140,61 @@ function Calendario() {
   }, [month]);
 
   const today = toISODate(new Date());
-  const counts = POST_STATUSES.map((s) => ({ ...s, n: posts.filter((p) => p.status === s.value).length }));
+  const typeCounts = TASK_TYPES.map((t) => ({
+    ...t,
+    n: visibleTasks.filter((x) => (x.type ?? "otro") === t.value).length,
+  })).filter((t) => t.n > 0);
+
+  const taskChip = (t: Task) => {
+    const opt = findOption(TASK_TYPES, t.type ?? "otro");
+    const done = t.status === "completada";
+    return (
+      <button
+        key={t.id}
+        onClick={() => openTask(t)}
+        className={`block w-full truncate rounded-sm border border-dashed px-1.5 py-0.5 text-left text-[11px] ${opt.color} ${
+          done ? "line-through opacity-50" : ""
+        }`}
+        title={`${opt.label}: ${t.title} · ${memberById.get(t.assigneeId)?.name ?? ""}`}
+      >
+        {t.startTime && <b>{t.startTime} </b>}
+        {clientFilter === "todos" && t.clientId && <b>{clientById.get(t.clientId)?.name}: </b>}
+        {t.title}
+        <span className="opacity-60"> · {memberById.get(t.assigneeId)?.name.split(" ")[0] ?? ""}</span>
+      </button>
+    );
+  };
+
+  type Row = { date: string; time: string; post?: ContentPost; task?: Task };
+  const rows: Row[] = [
+    ...visiblePosts.map((p) => ({ date: p.date, time: p.time ?? "", post: p })),
+    ...visibleTasks.map((t) => ({ date: t.dueDate ?? "", time: t.startTime ?? "", task: t })),
+  ].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
   return (
     <>
       <PageHeader
-        title="Calendario de contenido"
+        title="Calendario"
         subtitle={
           selectedClient
             ? `${selectedClient.name}: ${posts.length}${
                 selectedClient.postsPerMonth ? ` de ${selectedClient.postsPerMonth}` : ""
-              } publicaciones planeadas este mes`
-            : "Planea, diseña y aprueba las publicaciones de cada cliente."
+              } publicaciones y ${tasks.length} actividades este mes`
+            : "Publicaciones, fotoshoots, contenido, cambios de página y todo el trabajo del equipo."
         }
         actions={
-          <Button onClick={() => setEditing({ date: today })}>
-            <span className="flex items-center gap-1">
-              <Plus size={14} /> Nueva publicación
-            </span>
-          </Button>
+          <>
+            <Button variant="ghost" onClick={() => setEditingTask({ date: today })}>
+              <span className="flex items-center gap-1">
+                <Plus size={14} /> {session.isAdmin ? "Actividad" : "Actividad extra"}
+              </span>
+            </Button>
+            <Button onClick={() => setEditing({ date: today })}>
+              <span className="flex items-center gap-1">
+                <Plus size={14} /> Publicación
+              </span>
+            </Button>
+          </>
         }
       />
 
@@ -148,17 +217,39 @@ function Calendario() {
           </button>
         </div>
         <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          value={show}
+          onChange={(e) => setShow(e.target.value as typeof show)}
           className={`${inputClass} mt-0 w-auto`}
         >
-          <option value="todos">Todos los estados</option>
-          {POST_STATUSES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
+          <option value="todo">Publicaciones y actividades</option>
+          <option value="publicaciones">Solo publicaciones</option>
+          <option value="actividades">Solo actividades</option>
         </select>
+        {show !== "publicaciones" && (
+          <select value={person} onChange={(e) => setPerson(e.target.value)} className={`${inputClass} mt-0 w-auto`}>
+            <option value="todos">Todo el equipo</option>
+            <option value="yo">Solo lo mío</option>
+            {members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {show !== "actividades" && (
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className={`${inputClass} mt-0 w-auto`}
+          >
+            <option value="todos">Publicaciones: todos los estados</option>
+            {POST_STATUSES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        )}
         <div className="ml-auto flex rounded-full border border-ink/15 p-0.5">
           {(["calendario", "lista"] as const).map((v) => (
             <button
@@ -174,16 +265,21 @@ function Calendario() {
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        {counts.map((s) => (
-          <span key={s.value} className={`rounded-full border px-2.5 py-0.5 text-xs ${s.color}`}>
-            {s.label}: {s.n}
+      <div className="mt-4 flex flex-wrap gap-2 text-xs">
+        {show !== "actividades" && (
+          <span className="rounded-full border border-ink/15 px-2.5 py-0.5 text-ink/60">
+            Publicaciones: {visiblePosts.length}
+          </span>
+        )}
+        {typeCounts.map((t) => (
+          <span key={t.value} className={`rounded-full border border-dashed px-2.5 py-0.5 ${t.color}`}>
+            {t.label}: {t.n}
           </span>
         ))}
       </div>
 
       {loading ? (
-        <Empty>Cargando publicaciones...</Empty>
+        <Empty>Cargando calendario...</Empty>
       ) : view === "calendario" ? (
         <div className="mt-4 overflow-x-auto">
           <div className="grid min-w-[760px] grid-cols-7 border-l border-t border-ink/10 bg-card">
@@ -205,23 +301,22 @@ function Calendario() {
                     <div className="flex items-center justify-between">
                       <span
                         className={`text-xs ${
-                          date === today
-                            ? "rounded-full bg-azul px-1.5 font-bold text-paper"
-                            : "text-ink/50"
+                          date === today ? "rounded-full bg-azul px-1.5 font-bold text-paper" : "text-ink/50"
                         }`}
                       >
                         {Number(date.slice(8))}
                       </span>
                       <button
-                        onClick={() => setEditing({ date })}
-                        aria-label={`Agregar publicación el ${date}`}
+                        onClick={() => setChoosing(date)}
+                        aria-label={`Agregar el ${date}`}
                         className="rounded p-0.5 text-ink/30 opacity-0 hover:bg-ink/5 hover:text-azul group-hover:opacity-100"
                       >
                         <Plus size={14} />
                       </button>
                     </div>
                     <div className="mt-1 space-y-1">
-                      {visible
+                      {visibleTasks.filter((t) => t.dueDate === date).map(taskChip)}
+                      {visiblePosts
                         .filter((p) => p.date === date)
                         .map((p) => (
                           <button
@@ -232,9 +327,7 @@ function Calendario() {
                             }`}
                             title={`${p.title} · ${labelOf(POST_STATUSES, p.status)}`}
                           >
-                            {clientFilter === "todos" && (
-                              <b>{clientById.get(p.clientId)?.name ?? "?"}: </b>
-                            )}
+                            {clientFilter === "todos" && <b>{clientById.get(p.clientId)?.name ?? "?"}: </b>}
                             {labelOf(NETWORKS, p.network).slice(0, 2)} · {p.title}
                           </button>
                         ))}
@@ -244,33 +337,85 @@ function Calendario() {
               </div>
             ))}
           </div>
+          <p className="mt-2 text-xs text-ink/40">
+            Borde punteado = actividad del equipo · borde sólido = publicación.
+          </p>
         </div>
-      ) : visible.length === 0 ? (
-        <Empty>No hay publicaciones este mes.</Empty>
+      ) : rows.length === 0 ? (
+        <Empty>No hay nada este mes.</Empty>
       ) : (
         <div className="mt-4 divide-y divide-ink/10 rounded-sm border border-ink/10 bg-card">
-          {visible.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => setEditing({ post: p })}
-              className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left hover:bg-paper"
-            >
-              <span className="w-24 font-mono text-xs text-ink/50">
-                {p.date.slice(8)}/{p.date.slice(5, 7)} {p.time ?? ""}
-              </span>
-              <Badge option={findOption(NETWORKS, p.network)} />
-              <span className="min-w-0 flex-1">
-                <span className="font-medium text-ink">{p.title}</span>
-                {clientFilter === "todos" && (
-                  <span className="ml-2 text-xs text-ink/50">{clientById.get(p.clientId)?.name}</span>
-                )}
-              </span>
-              {p.format && <span className="text-xs text-ink/50">{p.format}</span>}
-              {(p.assetPaths?.length ?? 0) > 0 && <ImageIcon size={14} className="text-ink/40" />}
-              <Badge option={findOption(POST_STATUSES, p.status)} />
-            </button>
-          ))}
+          {rows.map((r) =>
+            r.post ? (
+              <button
+                key={r.post.id}
+                onClick={() => setEditing({ post: r.post })}
+                className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left hover:bg-paper"
+              >
+                <span className="w-24 font-mono text-xs text-ink/50">
+                  {r.date.slice(8)}/{r.date.slice(5, 7)} {r.time}
+                </span>
+                <Badge option={findOption(NETWORKS, r.post.network)} />
+                <span className="min-w-0 flex-1">
+                  <span className="font-medium text-ink">{r.post.title}</span>
+                  {clientFilter === "todos" && (
+                    <span className="ml-2 text-xs text-ink/50">{clientById.get(r.post.clientId)?.name}</span>
+                  )}
+                </span>
+                {r.post.format && <span className="text-xs text-ink/50">{r.post.format}</span>}
+                {(r.post.assetPaths?.length ?? 0) > 0 && <ImageIcon size={14} className="text-ink/40" />}
+                <Badge option={findOption(POST_STATUSES, r.post.status)} />
+              </button>
+            ) : (
+              <button
+                key={r.task!.id}
+                onClick={() => openTask(r.task!)}
+                className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left hover:bg-paper"
+              >
+                <span className="w-24 font-mono text-xs text-ink/50">
+                  {r.date.slice(8)}/{r.date.slice(5, 7)} {r.time}
+                </span>
+                <Badge option={findOption(TASK_TYPES, r.task!.type ?? "otro")} />
+                <span className="min-w-0 flex-1">
+                  <span className="font-medium text-ink">{r.task!.title}</span>
+                  <span className="ml-2 text-xs text-ink/50">
+                    {memberById.get(r.task!.assigneeId)?.name}
+                    {r.task!.clientId ? ` · ${clientById.get(r.task!.clientId)?.name ?? ""}` : ""}
+                    {r.task!.location ? ` · ${r.task!.location}` : ""}
+                  </span>
+                </span>
+                <Badge option={findOption(TASK_STATUSES, r.task!.status)} />
+              </button>
+            )
+          )}
         </div>
+      )}
+
+      {choosing && (
+        <Modal title="¿Qué quieres agregar?" onClose={() => setChoosing(null)}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button
+              onClick={() => {
+                setEditing({ date: choosing });
+                setChoosing(null);
+              }}
+              className="rounded-sm border border-ink/15 p-4 text-left hover:border-azul"
+            >
+              <p className="font-display font-bold text-ink">Publicación</p>
+              <p className="text-xs text-ink/50">Post, reel, historia con copy y artes.</p>
+            </button>
+            <button
+              onClick={() => {
+                setEditingTask({ date: choosing });
+                setChoosing(null);
+              }}
+              className="rounded-sm border border-ink/15 p-4 text-left hover:border-azul"
+            >
+              <p className="font-display font-bold text-ink">Actividad</p>
+              <p className="text-xs text-ink/50">Fotoshoot, creación de contenido, cambio en página, diseño...</p>
+            </button>
+          </div>
+        </Modal>
       )}
 
       {editing && (
@@ -279,12 +424,36 @@ function Calendario() {
           defaultDate={editing.date ?? today}
           defaultClientId={clientFilter !== "todos" ? clientFilter : clients[0]?.id ?? ""}
           clients={clients}
-          members={members}
+          members={session.isAdmin ? members : []}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
-            await loadPosts();
+            await load();
           }}
+        />
+      )}
+      {editingTask && (
+        <TaskModal
+          task={editingTask.task}
+          defaults={{
+            dueDate: editingTask.date,
+            clientId: clientFilter !== "todos" ? clientFilter : undefined,
+          }}
+          members={members}
+          clients={clients}
+          onClose={() => setEditingTask(null)}
+          onSaved={async () => {
+            setEditingTask(null);
+            await load();
+          }}
+        />
+      )}
+      {viewingTask && (
+        <TaskDetails
+          task={viewingTask}
+          member={memberById.get(viewingTask.assigneeId)}
+          client={viewingTask.clientId ? clientById.get(viewingTask.clientId) : undefined}
+          onClose={() => setViewingTask(null)}
         />
       )}
     </>
@@ -378,6 +547,7 @@ function PostModal({
           assigneeId: member.id,
           assigneeOwner: member.owner!,
           dueDate: taskDue || date,
+          type: "publicacion",
           priority: "normal",
           status: "pendiente",
           extra: false,
@@ -427,6 +597,17 @@ function PostModal({
 
   return (
     <Modal wide title={post ? "Editar publicación" : "Nueva publicación"} onClose={onClose}>
+      {post?.clientApproval && (
+        <p
+          className={`mb-4 rounded-sm p-3 text-sm ${
+            post.clientApproval === "aprobado" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"
+          }`}
+        >
+          <b>{post.clientApproval === "aprobado" ? "El cliente la aprobó" : "El cliente pidió cambios"}</b>
+          {post.clientApprovalAt ? ` el ${new Date(post.clientApprovalAt).toLocaleString("es-MX")}` : ""}
+          {post.clientComment ? `: “${post.clientComment}”` : ""}
+        </p>
+      )}
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Cliente *" className="sm:col-span-3">

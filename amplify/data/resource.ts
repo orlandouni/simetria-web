@@ -1,5 +1,6 @@
 import { type ClientSchema, a, defineData } from "@aws-amplify/backend";
 import { sendEmail } from "../functions/send-email/resource";
+import { portal } from "../functions/portal/resource";
 
 /**
  * Modelos de datos de Simetría.
@@ -14,7 +15,8 @@ import { sendEmail } from "../functions/send-email/resource";
 // Grupos del equipo (además de "admin")
 const TEAM = ["community", "disenador", "creador", "fotografo"];
 
-const schema = a.schema({
+const schema = a
+  .schema({
   // ---------- Sitio público ----------
   PortfolioItem: a
     .model({
@@ -93,6 +95,9 @@ const schema = a.schema({
       status: a.string().required(), // idea | diseno | aprobacion | programado | publicado
       assetPaths: a.string().array(), // rutas en S3 bajo contenido/
       notes: a.string(),
+      clientApproval: a.string(), // aprobado | cambios (lo marca el cliente en su portal)
+      clientComment: a.string(), // comentario del cliente al pedir cambios
+      clientApprovalAt: a.datetime(),
     })
     .authorization((allow) => [allow.groups(["admin", ...TEAM])]),
 
@@ -147,11 +152,17 @@ const schema = a.schema({
       postId: a.id(), // publicación del calendario relacionada (opcional)
       assigneeId: a.id().required(), // TeamMember
       assigneeOwner: a.string().required(), // owner del TeamMember (para permisos)
-      dueDate: a.date(),
+      type: a.string(), // publicacion | fotoshoot | contenido | web | diseno | reunion | otro
+      dueDate: a.date(), // día de entrega o día de la actividad
+      startTime: a.string(), // "10:00" (fotoshoots, reuniones)
+      endTime: a.string(),
+      location: a.string(), // dirección del fotoshoot, link de la reunión...
       priority: a.string(), // baja | normal | alta
       status: a.string().required(), // pendiente | en_progreso | revision | completada
       feedback: a.string(), // comentario de admin al regresarla
       deliveryNote: a.string(), // nota de la persona al entregarla
+      deliveryLink: a.string(), // link a Drive / WeTransfer con lo entregado
+      deliveryPaths: a.string().array(), // archivos subidos a S3 (contenido/entregas/...)
       completedAt: a.datetime(),
       extra: a.boolean(), // la creó la propia persona (trabajo extra)
     })
@@ -161,6 +172,47 @@ const schema = a.schema({
       allow.ownerDefinedIn("assigneeOwner").to(["create", "read", "update"]),
       allow.groups(TEAM).to(["read"]),
     ]),
+
+  // ---------- Proyectos web y soporte ----------
+  Project: a
+    .model({
+      clientId: a.id().required(),
+      name: a.string().required(),
+      kind: a.string(), // web | landing | tienda | app | otro
+      status: a.string().required(), // planeacion | diseno | desarrollo | revision | publicado | pausado
+      url: a.string(), // sitio publicado
+      stagingUrl: a.string(), // versión de prueba para que el cliente revise
+      description: a.string(),
+      startDate: a.date(),
+      dueDate: a.date(),
+      progress: a.integer(), // 0 a 100
+      budget: a.float().authorization((allow) => [allow.group("admin")]),
+      visibleToClient: a.boolean(), // se muestra en el portal del cliente
+    })
+    .authorization((allow) => [allow.group("admin"), allow.groups(TEAM).to(["read"])]),
+
+  TicketComment: a.customType({
+    author: a.string().required(),
+    fromClient: a.boolean(),
+    text: a.string().required(),
+    at: a.datetime().required(),
+  }),
+
+  Ticket: a
+    .model({
+      clientId: a.id().required(),
+      projectId: a.id(),
+      title: a.string().required(),
+      description: a.string(),
+      kind: a.string(), // cambio | falla | contenido | otro
+      priority: a.string(), // baja | normal | alta
+      status: a.string().required(), // abierto | en_progreso | esperando_cliente | resuelto
+      fromPortal: a.boolean(), // lo abrió el cliente desde su portal
+      assigneeId: a.id(), // TeamMember
+      comments: a.ref("TicketComment").array(),
+      resolvedAt: a.datetime(),
+    })
+    .authorization((allow) => [allow.group("admin"), allow.groups(TEAM).to(["read", "update"])]),
 
   // ---------- Dinero (solo admin) ----------
   Payment: a
@@ -177,6 +229,9 @@ const schema = a.schema({
       reference: a.string(),
       notes: a.string(),
       lastReminderAt: a.datetime(),
+      receiptPath: a.string(), // comprobante que subió el cliente (S3, portal/...)
+      receiptNote: a.string(),
+      receiptAt: a.datetime(),
     })
     .authorization((allow) => [allow.group("admin")]),
 
@@ -219,6 +274,39 @@ const schema = a.schema({
     })
     .authorization((allow) => [allow.group("admin")]),
 
+  // ---------- Portal del cliente ----------
+  // Los clientes (grupo "cliente") no leen las tablas directamente: todo pasa
+  // por la función "portal", que revisa a qué cliente pertenece el usuario y
+  // solo devuelve o cambia lo suyo.
+  // Acceso al portal de un cliente: el código que la agencia le comparte y los
+  // usuarios de Cognito (sub) que ya se ligaron con ese código.
+  PortalAccess: a
+    .model({
+      clientId: a.id().required(),
+      code: a.string().required(),
+      users: a.string().array(),
+      enabled: a.boolean(),
+    })
+    .authorization((allow) => [allow.group("admin")]),
+
+  portalData: a
+    .query()
+    .returns(a.json())
+    .authorization((allow) => [allow.group("cliente")])
+    .handler(a.handler.function(portal)),
+
+  portalAction: a
+    .mutation()
+    .arguments({
+      action: a.string().required(), // link | approvePost | requestChanges | attachReceipt | createTicket | commentTicket
+      id: a.string(),
+      text: a.string(),
+      extra: a.string(),
+    })
+    .returns(a.json())
+    .authorization((allow) => [allow.group("cliente")])
+    .handler(a.handler.function(portal)),
+
   // Envía un correo (recordatorios de pago, cotizaciones) con SES.
   sendEmail: a
     .mutation()
@@ -230,7 +318,9 @@ const schema = a.schema({
     .returns(a.boolean())
     .authorization((allow) => [allow.group("admin")])
     .handler(a.handler.function(sendEmail)),
-});
+  })
+  // La función del portal puede leer y escribir los datos (ella aplica los permisos)
+  .authorization((allow) => [allow.resource(portal)]);
 
 export type Schema = ClientSchema<typeof schema>;
 
