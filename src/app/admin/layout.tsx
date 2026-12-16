@@ -97,7 +97,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           return;
         }
         const members = await listAll((nextToken) => adminClient.models.TeamMember.list({ nextToken }));
-        const me = members.find((m) => m.owner === ownerKey);
+        // Primero por usuario de Cognito; si no, por correo (por si el usuario se
+        // volvió a crear o el perfil se hizo con otra cuenta del mismo correo).
+        let me = members.find((m) => m.owner === ownerKey);
+        if (!me) {
+          me = members.find((m) => m.email?.toLowerCase() === email);
+          if (me && role === "admin") {
+            // Liga el perfil a esta cuenta para que las tareas le lleguen.
+            await adminClient.models.TeamMember.update({ id: me.id, owner: ownerKey }).catch(() => null);
+          }
+        }
         if (cancelled) return;
         if (me) {
           setSession({ ...base, memberId: me.id, memberName: me.name });
