@@ -4,7 +4,16 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Plus, ImageIcon } from "lucide-react";
 import { getUrl, remove, uploadData } from "aws-amplify/storage";
-import { adminClient, errorMessage, listAll, type Client, type ContentPost } from "@/lib/admin/client";
+import {
+  adminClient,
+  errorMessage,
+  listAll,
+  listClients,
+  type Client,
+  type ContentPost,
+  type TeamMember,
+} from "@/lib/admin/client";
+import { useSession } from "@/lib/admin/session";
 import {
   NETWORKS,
   POST_FORMATS,
@@ -30,9 +39,11 @@ export default function ContenidoPage() {
 function Calendario() {
   const router = useRouter();
   const params = useSearchParams();
+  const session = useSession();
   const clientFilter = params.get("cliente") ?? "todos";
 
   const [clients, setClients] = useState<Client[]>([]);
+  const [members, setMembers] = useState<TeamMember[]>([]);
   const [posts, setPosts] = useState<ContentPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [month, setMonth] = useState(() => monthKey(new Date()));
@@ -58,10 +69,12 @@ function Calendario() {
   }, [month, clientFilter]);
 
   useEffect(() => {
-    listAll((nextToken) => adminClient.models.Client.list({ nextToken })).then((data) =>
-      setClients(data.sort((a, b) => a.name.localeCompare(b.name, "es")))
-    );
-  }, []);
+    listClients(session.isAdmin).then(setClients);
+    if (session.isAdmin)
+      listAll((nextToken) => adminClient.models.TeamMember.list({ nextToken })).then((m) =>
+        setMembers(m.filter((x) => x.active !== false && !!x.owner))
+      );
+  }, [session.isAdmin]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -266,6 +279,7 @@ function Calendario() {
           defaultDate={editing.date ?? today}
           defaultClientId={clientFilter !== "todos" ? clientFilter : clients[0]?.id ?? ""}
           clients={clients}
+          members={members}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -278,6 +292,7 @@ function Calendario() {
 }
 
 function PostModal({
+  members,
   post,
   defaultDate,
   defaultClientId,
@@ -289,9 +304,12 @@ function PostModal({
   defaultDate: string;
   defaultClientId: string;
   clients: Client[];
+  members: TeamMember[];
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [assignTo, setAssignTo] = useState("");
+  const [taskDue, setTaskDue] = useState("");
   const [clientId, setClientId] = useState(post?.clientId ?? defaultClientId);
   const [date, setDate] = useState(post?.date ?? defaultDate);
   const [time, setTime] = useState(post?.time ?? "");
@@ -350,6 +368,22 @@ function PostModal({
         ? await adminClient.models.ContentPost.update({ id: post.id, ...payload })
         : await adminClient.models.ContentPost.create(payload);
       if (res.errors) throw res.errors;
+      const member = members.find((m) => m.id === assignTo);
+      if (member && res.data) {
+        const t = await adminClient.models.Task.create({
+          title: `${format} de ${labelOf(NETWORKS, network)}: ${title.trim()}`,
+          description: copy.trim() || null,
+          clientId,
+          postId: res.data.id,
+          assigneeId: member.id,
+          assigneeOwner: member.owner!,
+          dueDate: taskDue || date,
+          priority: "normal",
+          status: "pendiente",
+          extra: false,
+        });
+        if (t.errors) throw t.errors;
+      }
       await Promise.all(removed.map((path) => remove({ path }).catch(() => {})));
       onSaved();
     } catch (err) {
@@ -488,6 +522,32 @@ function PostModal({
             className={`${inputClass} mt-2`}
           />
         </div>
+
+        {members.length > 0 && (
+          <div className="grid gap-4 rounded-sm bg-paper p-3 sm:grid-cols-2">
+            <Field label="Asignar tarea a (opcional)">
+              <select value={assignTo} onChange={(e) => setAssignTo(e.target.value)} className={`${inputClass} bg-card`}>
+                <option value="">Nadie</option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Para cuándo">
+              <input
+                type="date"
+                value={taskDue}
+                onChange={(e) => setTaskDue(e.target.value)}
+                className={`${inputClass} bg-card`}
+              />
+            </Field>
+            <p className="text-xs text-ink/40 sm:col-span-2">
+              Se crea una tarea en &quot;Tareas&quot; ligada a esta publicación. Si no pones fecha, vence el día de la publicación.
+            </p>
+          </div>
+        )}
 
         <Field label="Notas internas / comentarios del cliente">
           <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className={inputClass} />

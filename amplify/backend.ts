@@ -6,12 +6,14 @@ import { auth } from "./auth/resource";
 import { data } from "./data/resource";
 import { storage } from "./storage/resource";
 import { notifyContact } from "./functions/notify-contact/resource";
+import { sendEmail } from "./functions/send-email/resource";
 
 const backend = defineBackend({
   auth,
   data,
   storage,
   notifyContact,
+  sendEmail,
 });
 
 // Desactivar el registro público: solo un administrador puede crear usuarios
@@ -28,6 +30,17 @@ backend.data.resources.cfnResources.cfnApiKey?.overrideLogicalId(
 
 backend.notifyContact.resources.lambda.role?.attachInlinePolicy(
   new Policy(backend.notifyContact.resources.lambda, "SesSendPolicy", {
+    statements: [
+      new PolicyStatement({
+        actions: ["ses:SendEmail", "ses:SendRawEmail"],
+        resources: ["*"],
+      }),
+    ],
+  })
+);
+
+backend.sendEmail.resources.lambda.role?.attachInlinePolicy(
+  new Policy(backend.sendEmail.resources.lambda, "SesSendPolicy", {
     statements: [
       new PolicyStatement({
         actions: ["ses:SendEmail", "ses:SendRawEmail"],

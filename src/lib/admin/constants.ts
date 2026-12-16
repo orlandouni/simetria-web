@@ -84,3 +84,69 @@ export const LEAD_SOURCES: Option[] = [
   { value: "referido", label: "Recomendación", color: "" },
   { value: "otro", label: "Otro", color: "" },
 ];
+
+// ---------- Equipo ----------
+export const ROLES: Option[] = [
+  { value: "admin", label: "Administrador", color: "bg-ink text-paper border-ink" },
+  { value: "community", label: "Community manager", color: "bg-azul/10 text-azul border-azul/30" },
+  { value: "disenador", label: "Diseñadora", color: "bg-pink-50 text-pink-700 border-pink-300" },
+  { value: "creador", label: "Creador de contenido", color: "bg-amber-50 text-amber-700 border-amber-300" },
+  { value: "fotografo", label: "Fotógrafo", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
+];
+export const TEAM_GROUPS = ROLES.map((r) => r.value);
+
+// ---------- Cobros ----------
+export const PAYMENT_STATUSES: Option[] = [
+  { value: "pendiente", label: "Pendiente", color: "bg-amber-50 text-amber-700 border-amber-300" },
+  { value: "vencido", label: "Vencido", color: "bg-red-50 text-red-700 border-red-300" },
+  { value: "pagado", label: "Pagado", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
+  { value: "cancelado", label: "Cancelado", color: "bg-ink/5 text-ink/50 border-ink/15" },
+];
+
+export const PAYMENT_METHODS: Option[] = [
+  { value: "transferencia", label: "Transferencia", color: "" },
+  { value: "efectivo", label: "Efectivo", color: "" },
+  { value: "tarjeta", label: "Tarjeta", color: "" },
+  { value: "deposito", label: "Depósito", color: "" },
+  { value: "otro", label: "Otro", color: "" },
+];
+
+/** Estado real de un cobro: "pendiente" con fecha pasada = "vencido". */
+export function paymentStatus(p: { status: string; dueDate: string }, today: string): string {
+  if (p.status === "pendiente" && p.dueDate < today) return "vencido";
+  return p.status;
+}
+
+// ---------- Cotizaciones ----------
+export const QUOTE_STATUSES: Option[] = [
+  { value: "borrador", label: "Borrador", color: "bg-ink/5 text-ink/60 border-ink/15" },
+  { value: "enviada", label: "Enviada", color: "bg-azul/10 text-azul border-azul/30" },
+  { value: "aceptada", label: "Aceptada", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
+  { value: "rechazada", label: "Rechazada", color: "bg-red-50 text-red-700 border-red-300" },
+];
+
+export const BILLING: Option[] = [
+  { value: "mensual", label: "Mensual", color: "" },
+  { value: "unico", label: "Pago único", color: "" },
+];
+
+export const IVA = 0.16;
+
+export function addDays(iso: string, days: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return toISODate(new Date(y, m - 1, d + days));
+}
+
+// ---------- Tareas ----------
+export const TASK_STATUSES: Option[] = [
+  { value: "pendiente", label: "Pendiente", color: "bg-ink/5 text-ink/60 border-ink/15" },
+  { value: "en_progreso", label: "En progreso", color: "bg-amber-50 text-amber-700 border-amber-300" },
+  { value: "revision", label: "En revisión", color: "bg-violet-50 text-violet-700 border-violet-300" },
+  { value: "completada", label: "Completada", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
+];
+
+export const PRIORITIES: Option[] = [
+  { value: "baja", label: "Baja", color: "bg-ink/5 text-ink/50 border-ink/15" },
+  { value: "normal", label: "Normal", color: "bg-azul/10 text-azul border-azul/30" },
+  { value: "alta", label: "Alta", color: "bg-red-50 text-red-700 border-red-300" },
+];

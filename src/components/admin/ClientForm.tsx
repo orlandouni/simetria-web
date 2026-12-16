@@ -18,6 +18,8 @@ export type ClientDraft = {
   services: string[];
   plan: string;
   monthlyFee: string;
+  billingDay: string;
+  contractEndDate: string;
   postsPerMonth: string;
   startDate: string;
   status: string;
@@ -38,6 +40,8 @@ export function emptyClientDraft(): ClientDraft {
     services: ["redes"],
     plan: "",
     monthlyFee: "",
+    billingDay: "1",
+    contractEndDate: "",
     postsPerMonth: "",
     startDate: toISODate(new Date()),
     status: "activo",
@@ -59,6 +63,8 @@ export function draftFromClient(c: Client): ClientDraft {
     services: (c.services ?? []).filter((s): s is string => !!s),
     plan: c.plan ?? "",
     monthlyFee: c.monthlyFee != null ? String(c.monthlyFee) : "",
+    billingDay: c.billingDay != null ? String(c.billingDay) : "",
+    contractEndDate: c.contractEndDate ?? "",
     postsPerMonth: c.postsPerMonth != null ? String(c.postsPerMonth) : "",
     startDate: c.startDate ?? "",
     status: c.status ?? "activo",
@@ -110,6 +116,8 @@ export default function ClientForm({
       services: d.services,
       plan: orNull(d.plan),
       monthlyFee: numOrNull(d.monthlyFee),
+      billingDay: numOrNull(d.billingDay),
+      contractEndDate: orNull(d.contractEndDate),
       postsPerMonth: numOrNull(d.postsPerMonth),
       startDate: orNull(d.startDate),
       status: d.status,
@@ -207,6 +215,24 @@ export default function ClientForm({
             step="any"
             value={d.monthlyFee}
             onChange={(e) => set("monthlyFee", e.target.value)}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Día de cobro (1 a 28)">
+          <input
+            type="number"
+            min="1"
+            max="28"
+            value={d.billingDay}
+            onChange={(e) => set("billingDay", e.target.value)}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Renovación / fin de contrato">
+          <input
+            type="date"
+            value={d.contractEndDate}
+            onChange={(e) => set("contractEndDate", e.target.value)}
             className={inputClass}
           />
         </Field>

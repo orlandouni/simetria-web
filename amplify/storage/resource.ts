@@ -9,6 +9,8 @@ export const storage = defineStorage({
       allow.groups(["admin"]).to(["read", "write", "delete"]),
     ],
     // Artes del calendario de contenido (privado, solo el equipo)
-    "contenido/*": [allow.groups(["admin"]).to(["read", "write", "delete"])],
+    "contenido/*": [
+      allow.groups(["admin", "community", "disenador", "creador", "fotografo"]).to(["read", "write", "delete"]),
+    ],
   }),
 });

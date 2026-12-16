@@ -7,6 +7,7 @@ import {
   adminClient,
   errorMessage,
   listAll,
+  listClients,
   type Client,
   type ContentPost,
   type MonthlyReport,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/admin/client";
 import { NETWORKS, labelOf, monthKey, monthLabel, num, toISODate } from "@/lib/admin/constants";
 import { Button, Card, Empty, Field, PageHeader, inputClass } from "@/components/admin/ui";
+import { useSession } from "@/lib/admin/session";
 
 type MetricRow = {
   network: string;
@@ -77,6 +79,7 @@ export default function ReportesPage() {
 function Reportes() {
   const router = useRouter();
   const params = useSearchParams();
+  const session = useSession();
   const clientId = params.get("cliente") ?? "";
 
   const [clients, setClients] = useState<Client[]>([]);
@@ -91,10 +94,8 @@ function Reportes() {
   const [savedAt, setSavedAt] = useState("");
 
   useEffect(() => {
-    listAll((nextToken) => adminClient.models.Client.list({ nextToken })).then((data) =>
-      setClients(data.sort((a, b) => a.name.localeCompare(b.name, "es")))
-    );
-  }, []);
+    listClients(session.isAdmin).then(setClients);
+  }, [session.isAdmin]);
 
   const client = clients.find((c) => c.id === clientId);
   const report = reports.find((r) => r.month === month);

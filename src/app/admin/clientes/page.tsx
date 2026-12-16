@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, BarChart3, Pencil, Trash2, Plus } from "lucide-react";
-import { adminClient, errorMessage, listAll, type Client } from "@/lib/admin/client";
+import { adminClient, errorMessage, listAll, listClients, type Client } from "@/lib/admin/client";
+import { useSession } from "@/lib/admin/session";
 import { CLIENT_STATUSES, SERVICES, findOption, formatDate, labelOf, money } from "@/lib/admin/constants";
 import ClientForm, { draftFromClient, emptyClientDraft } from "@/components/admin/ClientForm";
 import { Badge, Button, Card, Empty, Modal, PageHeader, Stat, inputClass } from "@/components/admin/ui";
 
 export default function ClientesPage() {
+  const session = useSession();
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -16,14 +18,14 @@ export default function ClientesPage() {
   const [editing, setEditing] = useState<Client | "new" | null>(null);
 
   async function load() {
-    const data = await listAll((nextToken) => adminClient.models.Client.list({ nextToken }));
-    setClients(data.sort((a, b) => a.name.localeCompare(b.name, "es")));
+    setClients(await listClients(session.isAdmin));
     setLoading(false);
   }
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const filtered = useMemo(() => {
@@ -76,19 +78,23 @@ export default function ClientesPage() {
         title="Clientes"
         subtitle="Marcas que manejan, su plan y sus redes."
         actions={
+          session.isAdmin && (
           <Button onClick={() => setEditing("new")}>
             <span className="flex items-center gap-1">
               <Plus size={14} /> Nuevo cliente
             </span>
           </Button>
+          )
         }
       />
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-3">
-        <Stat label="Clientes activos" value={active.length} />
-        <Stat label="Ingreso mensual recurrente" value={money(mrr)} hint="Suma de mensualidades de clientes activos" />
-        <Stat label="Publicaciones al mes" value={postsMonth} hint="Comprometidas en los planes activos" />
-      </div>
+      {session.isAdmin && (
+        <div className="mt-6 grid gap-4 sm:grid-cols-3">
+          <Stat label="Clientes activos" value={active.length} />
+          <Stat label="Ingreso mensual recurrente" value={money(mrr)} hint="Suma de mensualidades de clientes activos" />
+          <Stat label="Publicaciones al mes" value={postsMonth} hint="Comprometidas en los planes activos" />
+        </div>
+      )}
 
       <div className="mt-6 flex flex-wrap gap-3">
         <input
@@ -135,6 +141,7 @@ export default function ClientesPage() {
                     {[c.contactName, c.industry].filter(Boolean).join(" · ")}
                   </p>
                 </div>
+                {session.isAdmin && (
                 <div className="flex shrink-0 gap-1">
                   <button
                     onClick={() => setEditing(c)}
@@ -151,13 +158,19 @@ export default function ClientesPage() {
                     <Trash2 size={15} />
                   </button>
                 </div>
+                )}
               </div>
 
               <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                <div>
-                  <dt className="font-mono text-[10px] uppercase tracking-wider text-ink/40">Mensualidad</dt>
-                  <dd className="text-ink">{c.monthlyFee != null ? money(c.monthlyFee) : "—"}</dd>
-                </div>
+                {session.isAdmin && (
+                  <div>
+                    <dt className="font-mono text-[10px] uppercase tracking-wider text-ink/40">Mensualidad</dt>
+                    <dd className="text-ink">
+                      {c.monthlyFee != null ? money(c.monthlyFee) : "—"}
+                      {c.billingDay ? <span className="text-xs text-ink/40"> · día {c.billingDay}</span> : null}
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt className="font-mono text-[10px] uppercase tracking-wider text-ink/40">Posts al mes</dt>
                   <dd className="text-ink">{c.postsPerMonth ?? "—"}</dd>
@@ -209,6 +222,7 @@ export default function ClientesPage() {
               <p className="mt-3 text-xs text-ink/40">
                 {(c.services ?? []).map((s) => labelOf(SERVICES, s)).join(", ")}
                 {c.startDate ? ` · Cliente desde ${formatDate(c.startDate)}` : ""}
+                {session.isAdmin && c.contractEndDate ? ` · Renueva ${formatDate(c.contractEndDate)}` : ""}
               </p>
               {c.notes && <p className="mt-2 whitespace-pre-line text-sm text-ink/60">{c.notes}</p>}
 

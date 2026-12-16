@@ -2,109 +2,275 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { adminClient, listAll, type Client, type ContentPost, type Lead } from "@/lib/admin/client";
-import { NETWORKS, POST_STATUSES, findOption, formatDate, money, toISODate } from "@/lib/admin/constants";
+import {
+  adminClient,
+  listAll,
+  listClients,
+  type Client,
+  type ContentPost,
+  type Lead,
+  type Payment,
+  type Task,
+} from "@/lib/admin/client";
+import {
+  NETWORKS,
+  POST_STATUSES,
+  TASK_STATUSES,
+  addDays,
+  findOption,
+  formatDate,
+  money,
+  monthKey,
+  paymentStatus,
+  toISODate,
+} from "@/lib/admin/constants";
+import { useSession } from "@/lib/admin/session";
 import { Badge, Card, Empty, PageHeader, Stat } from "@/components/admin/ui";
 
-export default function AdminHome() {
-  const [clients, setClients] = useState<Client[]>([]);
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [posts, setPosts] = useState<ContentPost[]>([]);
-  const [loading, setLoading] = useState(true);
+type Data = {
+  clients: Client[];
+  leads: Lead[];
+  posts: ContentPost[];
+  tasks: Task[];
+  payments: Payment[];
+};
 
-  const [{ today, in7 }] = useState(() => {
-    const now = new Date();
-    const week = new Date(now);
-    week.setDate(now.getDate() + 7);
-    return { today: toISODate(now), in7: toISODate(week) };
+export default function AdminHome() {
+  const session = useSession();
+  const [data, setData] = useState<Data | null>(null);
+  const [{ today, in7, in30, month }] = useState(() => {
+    const t = toISODate(new Date());
+    return { today: t, in7: addDays(t, 7), in30: addDays(t, 30), month: monthKey(new Date()) };
   });
 
   useEffect(() => {
+    const admin = session.isAdmin;
     Promise.all([
-      listAll((nextToken) => adminClient.models.Client.list({ nextToken })),
-      listAll((nextToken) => adminClient.models.ContactSubmission.list({ nextToken })),
+      listClients(admin),
+      admin
+        ? listAll((nextToken) => adminClient.models.ContactSubmission.list({ nextToken }))
+        : Promise.resolve([] as Lead[]),
       listAll((nextToken) =>
-        adminClient.models.ContentPost.list({
-          filter: { date: { between: [today, in7] } },
-          nextToken,
-        })
+        adminClient.models.ContentPost.list({ filter: { date: { between: [today, in7] } }, nextToken })
       ),
-    ]).then(([c, l, p]) => {
-      setClients(c);
-      setLeads(l);
-      setPosts(p.sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? ""))));
-      setLoading(false);
-    });
-  }, [today, in7]);
+      listAll((nextToken) => adminClient.models.Task.list({ nextToken })),
+      admin
+        ? listAll((nextToken) => adminClient.models.Payment.list({ nextToken }))
+        : Promise.resolve([] as Payment[]),
+    ]).then(([clients, leads, posts, tasks, payments]) =>
+      setData({
+        clients,
+        leads,
+        posts: posts.sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? ""))),
+        tasks,
+        payments,
+      })
+    );
+  }, [session.isAdmin, today, in7]);
 
+  if (!data) return <Empty>Cargando resumen...</Empty>;
+
+  const { clients, leads, posts, tasks, payments } = data;
+  const clientName = (id?: string | null) => clients.find((c) => c.id === id)?.name ?? "";
+  const myTasks = tasks
+    .filter((t) => t.assigneeOwner === session.ownerKey && t.status !== "completada")
+    .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
+
+  const upcoming = (
+    <Card>
+      <div className="flex items-center justify-between">
+        <h2 className="font-display text-lg font-bold">Próximas publicaciones</h2>
+        <Link href="/admin/contenido" className="text-xs text-azul hover:underline">
+          Ver calendario →
+        </Link>
+      </div>
+      {posts.length === 0 ? (
+        <Empty>No hay nada programado esta semana.</Empty>
+      ) : (
+        <ul className="mt-3 divide-y divide-ink/10">
+          {posts.slice(0, 10).map((p) => (
+            <li key={p.id} className="flex items-center gap-3 py-2 text-sm">
+              <span className="w-16 shrink-0 font-mono text-xs text-ink/50">
+                {p.date === today ? "Hoy" : `${p.date.slice(8)}/${p.date.slice(5, 7)}`}
+              </span>
+              <span className="min-w-0 flex-1 truncate">
+                <b>{clientName(p.clientId)}</b> · {p.title}
+              </span>
+              <Badge option={findOption(NETWORKS, p.network)} />
+              <Badge option={findOption(POST_STATUSES, p.status)} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+
+  const myTasksCard = (
+    <Card>
+      <div className="flex items-center justify-between">
+        <h2 className="font-display text-lg font-bold">Mis tareas</h2>
+        <Link href="/admin/tareas" className="text-xs text-azul hover:underline">
+          Ver tareas →
+        </Link>
+      </div>
+      {myTasks.length === 0 ? (
+        <Empty>No tienes tareas pendientes.</Empty>
+      ) : (
+        <ul className="mt-3 divide-y divide-ink/10">
+          {myTasks.slice(0, 8).map((t) => (
+            <li key={t.id} className="flex items-center gap-3 py-2 text-sm">
+              <span className="min-w-0 flex-1 truncate">
+                {t.title}
+                {t.clientId && <span className="text-ink/50"> · {clientName(t.clientId)}</span>}
+              </span>
+              {t.dueDate && (
+                <span className={`text-xs ${t.dueDate < today ? "font-semibold text-red-600" : "text-ink/50"}`}>
+                  {formatDate(t.dueDate)}
+                </span>
+              )}
+              <Badge option={findOption(TASK_STATUSES, t.status)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {myTasks.some((t) => t.feedback && t.status === "en_progreso") && (
+        <p className="mt-3 text-xs text-red-600">Tienes tareas regresadas con correcciones.</p>
+      )}
+    </Card>
+  );
+
+  // ---------- Vista del equipo ----------
+  if (!session.isAdmin) {
+    return (
+      <>
+        <PageHeader title={`Hola, ${session.memberName.split(" ")[0]}`} subtitle="Esto es lo tuyo para hoy." />
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          {myTasksCard}
+          {upcoming}
+        </div>
+      </>
+    );
+  }
+
+  // ---------- Vista de admin ----------
   const active = clients.filter((c) => (c.status ?? "activo") === "activo");
   const mrr = active.reduce((s, c) => s + (c.monthlyFee ?? 0), 0);
+  const collected = payments
+    .filter((p) => p.status === "pagado" && (p.paidDate ?? "").startsWith(month))
+    .reduce((s, p) => s + p.amount, 0);
+  const overdue = payments
+    .filter((p) => paymentStatus(p, today) === "vencido")
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const overdueTotal = overdue.reduce((s, p) => s + p.amount, 0);
+  const toCollect = payments
+    .filter((p) => paymentStatus(p, today) === "pendiente" && p.dueDate.startsWith(month))
+    .reduce((s, p) => s + p.amount, 0);
+  const renewals = active
+    .filter((c) => c.contractEndDate && c.contractEndDate <= in30)
+    .sort((a, b) => (a.contractEndDate ?? "").localeCompare(b.contractEndDate ?? ""));
+  const toReview = tasks.filter((t) => t.status === "revision");
   const newLeads = leads.filter((l) => (l.status ?? "nuevo") === "nuevo");
-  const followUps = leads
-    .filter(
-      (l) =>
-        l.followUpDate &&
-        l.followUpDate <= today &&
-        !["ganado", "perdido"].includes(l.status ?? "nuevo")
-    )
-    .sort((a, b) => (a.followUpDate ?? "").localeCompare(b.followUpDate ?? ""));
-  const pendingApproval = posts.filter((p) => p.status === "aprobacion");
-  const notReady = posts.filter((p) => ["idea", "diseno"].includes(p.status));
-  const clientName = (id: string) => clients.find((c) => c.id === id)?.name ?? "";
-
-  if (loading) return <Empty>Cargando resumen...</Empty>;
+  const followUps = leads.filter(
+    (l) => l.followUpDate && l.followUpDate <= today && !["ganado", "perdido"].includes(l.status ?? "nuevo")
+  );
 
   return (
     <>
       <PageHeader title="Resumen" subtitle="Lo que necesita atención hoy." />
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Clientes activos" value={active.length} />
-        <Stat label="Ingreso mensual" value={money(mrr)} hint="Mensualidades de clientes activos" />
-        <Stat label="Leads nuevos" value={newLeads.length} hint="Sin contactar todavía" />
+        <Stat label="Cobrado este mes" value={money(collected)} hint={`Por cobrar este mes: ${money(toCollect)}`} />
         <Stat
-          label="Posts próximos 7 días"
-          value={posts.length}
-          hint={notReady.length ? `${notReady.length} todavía sin terminar` : "Todo en orden"}
+          label="Vencido"
+          value={<span className={overdueTotal > 0 ? "text-red-600" : ""}>{money(overdueTotal)}</span>}
+          hint={`${overdue.length} cobro(s) atrasados`}
+        />
+        <Stat label="Ingreso mensual recurrente" value={money(mrr)} hint={`${active.length} clientes activos`} />
+        <Stat
+          label="Tareas por revisar"
+          value={toReview.length}
+          hint={`${newLeads.length} leads nuevos sin contactar`}
         />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card>
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold">Próximas publicaciones</h2>
-            <Link href="/admin/contenido" className="text-xs text-azul hover:underline">
-              Ver calendario →
+            <h2 className="font-display text-lg font-bold">Cobros atrasados</h2>
+            <Link href="/admin/cobros" className="text-xs text-azul hover:underline">
+              Ver cobros →
             </Link>
           </div>
-          {posts.length === 0 ? (
-            <Empty>No hay nada programado esta semana.</Empty>
+          {overdue.length === 0 ? (
+            <Empty>Nadie tiene pagos atrasados.</Empty>
           ) : (
             <ul className="mt-3 divide-y divide-ink/10">
-              {posts.slice(0, 10).map((p) => (
-                <li key={p.id} className="flex items-center gap-3 py-2 text-sm">
-                  <span className="w-16 shrink-0 font-mono text-xs text-ink/50">
-                    {p.date === today ? "Hoy" : formatDate(p.date).replace(/ de \d{4}|\s\d{4}/, "")}
-                  </span>
+              {overdue.slice(0, 8).map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
                   <span className="min-w-0 flex-1 truncate">
-                    <b>{clientName(p.clientId)}</b> · {p.title}
+                    <b>{clientName(p.clientId)}</b> · {p.concept}
                   </span>
-                  <Badge option={findOption(NETWORKS, p.network)} />
-                  <Badge option={findOption(POST_STATUSES, p.status)} />
+                  <span className="text-xs text-red-600">desde {formatDate(p.dueDate)}</span>
+                  <b>{money(p.amount)}</b>
                 </li>
               ))}
             </ul>
-          )}
-          {pendingApproval.length > 0 && (
-            <p className="mt-3 text-xs text-violet-700">
-              {pendingApproval.length} publicación(es) esperando aprobación del cliente.
-            </p>
           )}
         </Card>
 
         <Card>
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold">Seguimientos de leads</h2>
+            <h2 className="font-display text-lg font-bold">Por renovar (30 días)</h2>
+            <Link href="/admin/clientes" className="text-xs text-azul hover:underline">
+              Ver clientes →
+            </Link>
+          </div>
+          {renewals.length === 0 ? (
+            <Empty>Ningún contrato vence pronto.</Empty>
+          ) : (
+            <ul className="mt-3 divide-y divide-ink/10">
+              {renewals.map((c) => (
+                <li key={c.id} className="flex items-center justify-between py-2 text-sm">
+                  <span>
+                    <b>{c.name}</b> · {money(c.monthlyFee)}/mes
+                  </span>
+                  <span className={`text-xs ${(c.contractEndDate ?? "") < today ? "text-red-600" : "text-ink/50"}`}>
+                    {(c.contractEndDate ?? "") < today ? "Venció " : ""}
+                    {formatDate(c.contractEndDate)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card>
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-lg font-bold">Tareas por revisar</h2>
+            <Link href="/admin/tareas" className="text-xs text-azul hover:underline">
+              Ver tareas →
+            </Link>
+          </div>
+          {toReview.length === 0 ? (
+            <Empty>Nada por revisar.</Empty>
+          ) : (
+            <ul className="mt-3 divide-y divide-ink/10">
+              {toReview.slice(0, 8).map((t) => (
+                <li key={t.id} className="py-2 text-sm">
+                  <b>{t.title}</b>
+                  {t.extra && <span className="ml-2 text-xs text-azul">Extra</span>}
+                  {t.clientId && <span className="text-ink/50"> · {clientName(t.clientId)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        {upcoming}
+
+        <Card>
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-lg font-bold">Ventas</h2>
             <Link href="/admin/leads" className="text-xs text-azul hover:underline">
               Ver leads →
             </Link>
@@ -119,26 +285,26 @@ export default function AdminHome() {
                     <b>{l.name}</b> {l.company ? `· ${l.company}` : ""}
                   </span>
                   <span className={`text-xs ${l.followUpDate! < today ? "text-red-600" : "text-ink/50"}`}>
-                    {l.followUpDate === today ? "Hoy" : `Vencido ${formatDate(l.followUpDate)}`}
+                    Seguimiento {l.followUpDate === today ? "hoy" : formatDate(l.followUpDate)}
                   </span>
                 </li>
               ))}
               {newLeads
                 .filter((l) => !followUps.includes(l))
-                .slice(0, 8)
+                .slice(0, 6)
                 .map((l) => (
                   <li key={l.id} className="flex items-center justify-between py-2 text-sm">
                     <span>
                       <b>{l.name}</b> <span className="text-ink/50">· nuevo</span>
                     </span>
-                    <span className="text-xs text-ink/50">
-                      {new Date(l.createdAt).toLocaleDateString("es-MX")}
-                    </span>
+                    <span className="text-xs text-ink/50">{new Date(l.createdAt).toLocaleDateString("es-MX")}</span>
                   </li>
                 ))}
             </ul>
           )}
         </Card>
+
+        {myTasks.length > 0 && myTasksCard}
       </div>
     </>
   );
