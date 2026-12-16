@@ -8,6 +8,9 @@ export const handler: DynamoDBStreamHandler = async (event) => {
     if (record.eventName !== "INSERT") continue;
     const newImage = record.dynamodb?.NewImage;
     if (!newImage) continue;
+    // Solo avisar de mensajes del formulario web, no de leads capturados a mano en el admin
+    const source = newImage.source?.S;
+    if (source && source !== "web") continue;
 
     const name = newImage.name?.S ?? "Sin nombre";
     const email = newImage.email?.S ?? "Sin correo";

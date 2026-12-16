@@ -8,7 +8,7 @@ import { Camera, Globe, Megaphone, Check } from "lucide-react";
 const services = [
   {
     icon: Megaphone,
-    image: "https://simetria-media.s3.us-east-1.amazonaws.com/portafolio/fotoshoot.webp",
+    image: "https://simetria-media.s3.us-east-1.amazonaws.com/fotoshoot.webp",
     title: "Redes sociales",
     tagline: "Que tu marca se vea, no solo que publique.",
     description:

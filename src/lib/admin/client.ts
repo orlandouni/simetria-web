@@ -1,0 +1,36 @@
+import { generateClient } from "aws-amplify/data";
+import type { Schema } from "../../../amplify/data/resource";
+import "@/lib/amplifyClient"; // asegura Amplify.configure antes de usar el cliente
+
+/** Cliente de datos para el panel: siempre usa la sesión de Cognito. */
+export const adminClient = generateClient<Schema>({ authMode: "userPool" });
+
+export type Client = Schema["Client"]["type"];
+export type Lead = Schema["ContactSubmission"]["type"];
+export type ContentPost = Schema["ContentPost"]["type"];
+export type MonthlyReport = Schema["MonthlyReport"]["type"];
+export type PortfolioItem = Schema["PortfolioItem"]["type"];
+export type NetworkMetrics = Schema["NetworkMetrics"]["type"];
+
+/** Lista todos los registros de un modelo recorriendo las páginas. */
+export async function listAll<T>(
+  fetchPage: (
+    nextToken?: string | null
+  ) => Promise<{ data: T[]; nextToken?: string | null; errors?: unknown }>
+): Promise<T[]> {
+  const all: T[] = [];
+  let token: string | null | undefined = undefined;
+  do {
+    const res = await fetchPage(token);
+    if (res.errors) console.error(res.errors);
+    all.push(...res.data.filter(Boolean));
+    token = res.nextToken;
+  } while (token);
+  return all;
+}
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (Array.isArray(err)) return err.map((e) => e?.message ?? String(e)).join(", ");
+  return String(err);
+}

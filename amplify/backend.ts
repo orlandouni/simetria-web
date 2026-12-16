@@ -14,6 +14,12 @@ const backend = defineBackend({
   notifyContact,
 });
 
+// Desactivar el registro público: solo un administrador puede crear usuarios
+// desde la consola de Cognito. Así nadie puede crearse una cuenta por su cuenta.
+backend.auth.resources.cfnResources.cfnUserPool.adminCreateUserConfig = {
+  allowAdminCreateUserOnly: true,
+};
+
 backend.notifyContact.resources.lambda.role?.attachInlinePolicy(
   new Policy(backend.notifyContact.resources.lambda, "SesSendPolicy", {
     statements: [

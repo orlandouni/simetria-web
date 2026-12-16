@@ -48,3 +48,11 @@ body::after {
     scroll-behavior: auto !important;
   }
 }
+@media print {
+  body::after {
+    display: none;
+  }
+  @page {
+    margin: 14mm;
+  }
+}

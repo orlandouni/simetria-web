@@ -25,12 +25,7 @@ export default function PortafolioPage() {
   const [projects, setProjects] = useState<PortfolioItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    client.models.PortfolioItem.list().then(({ data }) => {
-      setProjects(data);
-      setLoading(false);
-    });
-  }, []);
+  
 
   const [photos, setPhotos] = useState<Photo[]>([]);
 

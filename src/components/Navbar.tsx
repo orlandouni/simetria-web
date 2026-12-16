@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 
 const links = [
@@ -12,6 +13,10 @@ const links = [
 
 export default function Navbar() {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+
+  // El panel de administración tiene su propio menú
+  if (pathname?.startsWith("/admin")) return null;
 
   return (
     <header className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">
