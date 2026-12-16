@@ -111,6 +111,8 @@ export const data = defineData({
   schema,
   authorizationModes: {
     defaultAuthorizationMode: "apiKey",
-    apiKeyAuthorizationMode: { expiresInDays: 30 },
+    // 365 días (el máximo). Si la llave vence, el sitio deja de cargar el portafolio
+    // y los deploys fallan. Renovarla cambiando este número antes de un año.
+    apiKeyAuthorizationMode: { expiresInDays: 365 },
   },
 });
