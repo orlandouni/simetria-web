@@ -187,16 +187,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
 
   const sidebar = (
-    <nav className="flex h-full flex-col">
-      <Link href="/admin" className="px-3 font-display text-lg font-bold tracking-tight text-ink">
+    <nav className="flex h-full min-h-0 flex-col">
+      <Link href="/admin" className="shrink-0 px-3 font-display text-lg font-bold tracking-tight text-ink">
         SIMETRÍA <span className="font-mono text-[10px] font-normal text-ink/40">ADMIN</span>
       </Link>
-      <ul className="mt-8 space-y-1">
+      {/* La lista hace scroll si no cabe; el usuario y "Cerrar sesión" quedan fijos abajo */}
+      <ul className="mt-6 min-h-0 flex-1 space-y-0.5 overflow-y-auto">
         {visibleNav.map(({ href, label, icon: Icon }) => (
           <li key={href}>
             <Link
               href={href}
-              className={`flex items-center gap-3 rounded-sm px-3 py-2 text-sm transition-colors ${
+              className={`flex items-center gap-3 rounded-sm px-3 py-1.5 text-sm transition-colors ${
                 isActive(href)
                   ? "bg-azul text-paper"
                   : "text-ink/70 hover:bg-ink/5 hover:text-ink"
@@ -208,7 +209,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </li>
         ))}
       </ul>
-      <div className="mt-auto border-t border-ink/10 pt-4">
+      <div className="mt-3 shrink-0 border-t border-ink/10 pt-3">
         <p className="truncate px-3 text-sm font-medium text-ink">{session.memberName}</p>
         <p className="truncate px-3 text-xs text-ink/50">{labelOf(ROLES, session.role)}</p>
         <button
@@ -236,7 +237,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
         {menuOpen && (
           <div
-            className="fixed inset-0 z-50 bg-card p-6 pt-16 md:hidden"
+            className="fixed inset-0 z-50 flex flex-col bg-card p-6 pt-16 md:hidden"
             onClick={(e) => {
               // Cerrar el menú al elegir una sección
               if ((e.target as HTMLElement).closest("a")) setMenuOpen(false);
