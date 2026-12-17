@@ -4,12 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import { getUrl, remove, uploadData } from "aws-amplify/storage";
 import { ArrowLeft, ArrowRight, Pencil, Star, Trash2, X } from "lucide-react";
 import { adminClient, errorMessage, listAll, type PortfolioItem } from "@/lib/admin/client";
+import { storagePath } from "@/lib/storagePath";
 import { Button, Card, Empty, Field, Modal, PageHeader, inputClass } from "@/components/admin/ui";
 
 const CATEGORIES = ["Redes sociales", "Fotoshoots", "Páginas web"];
 
 function cleanPaths(item: PortfolioItem): string[] {
-  return (item.imageUrls ?? []).filter((p): p is string => !!p);
+  // storagePath convierte los links temporales viejos en ruta; al guardar el
+  // proyecto desde el admin, la ruta limpia queda guardada para siempre.
+  return (item.imageUrls ?? []).filter((p): p is string => !!p).map(storagePath);
 }
 
 async function uploadPhotos(files: File[], onProgress: (msg: string) => void) {

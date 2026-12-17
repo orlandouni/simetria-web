@@ -6,6 +6,7 @@ import Image from "next/image";
 import type { Schema } from "../../../amplify/data/resource";
 import { client } from "@/lib/amplifyClient";
 import { getUrl } from "aws-amplify/storage";
+import { storagePath } from "@/lib/storagePath";
 
 type PortfolioItem = Schema["PortfolioItem"]["type"];
 
@@ -36,9 +37,9 @@ useEffect(() => {
 
     const resolved: Photo[] = [];
     for (const p of data) {
-      const paths = (p.imageUrls ?? []).filter(
-        (x): x is string => !!x
-      );
+      const paths = (p.imageUrls ?? [])
+        .filter((x): x is string => !!x)
+        .map(storagePath); // las viejas se guardaron como link temporal
       for (let i = 0; i < paths.length; i++) {
         try {
           const { url } = await getUrl({ path: paths[i] });
