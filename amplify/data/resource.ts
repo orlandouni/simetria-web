@@ -2,6 +2,7 @@ import { type ClientSchema, a, defineData } from "@aws-amplify/backend";
 import { sendEmail } from "../functions/send-email/resource";
 import { portal } from "../functions/portal/resource";
 import { socialMetrics } from "../functions/social-metrics/resource";
+import { notifyTask } from "../functions/notify-task/resource";
 
 /**
  * Modelos de datos de Simetría.
@@ -403,7 +404,11 @@ const schema = a
     .handler(a.handler.function(sendEmail)),
   })
   // Las funciones del portal y de métricas pueden leer y escribir los datos (ellas aplican los permisos)
-  .authorization((allow) => [allow.resource(portal), allow.resource(socialMetrics)]);
+  .authorization((allow) => [
+    allow.resource(portal),
+    allow.resource(socialMetrics),
+    allow.resource(notifyTask).to(["query"]),
+  ]);
 
 export type Schema = ClientSchema<typeof schema>;
 

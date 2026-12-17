@@ -10,6 +10,7 @@ import { notifyContact } from "./functions/notify-contact/resource";
 import { sendEmail } from "./functions/send-email/resource";
 import { portal } from "./functions/portal/resource";
 import { socialMetrics } from "./functions/social-metrics/resource";
+import { notifyTask } from "./functions/notify-task/resource";
 
 const backend = defineBackend({
   auth,
@@ -19,6 +20,7 @@ const backend = defineBackend({
   sendEmail,
   portal,
   socialMetrics,
+  notifyTask,
 });
 
 // Desactivar el registro público: solo un administrador puede crear usuarios
@@ -85,5 +87,18 @@ const contactTable = backend.data.resources.tables["ContactSubmission"];
 backend.notifyContact.resources.lambda.addEventSource(
   new DynamoEventSource(contactTable, {
     startingPosition: StartingPosition.LATEST,
+  })
+);
+
+// Aviso por correo cuando a alguien del equipo le asignan una tarea
+backend.notifyTask.resources.lambda.role?.attachInlinePolicy(
+  new Policy(backend.notifyTask.resources.lambda, "SesSendPolicy", {
+    statements: [new PolicyStatement({ actions: ["ses:SendEmail", "ses:SendRawEmail"], resources: ["*"] })],
+  })
+);
+backend.notifyTask.resources.lambda.addEventSource(
+  new DynamoEventSource(backend.data.resources.tables["Task"], {
+    startingPosition: StartingPosition.LATEST,
+    retryAttempts: 2,
   })
 );
