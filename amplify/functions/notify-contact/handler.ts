@@ -18,7 +18,7 @@ export const handler: DynamoDBStreamHandler = async (event) => {
 
     await ses.send(
       new SendEmailCommand({
-        Source: "orlandito.bjz@gmail.com",
+        Source: "Simetria Web <avisos@simetria-agencia.com>",
         Destination: { ToAddresses: ["orlandito.bjz@gmail.com"] },
         Message: {
           Subject: { Data: `Nuevo mensaje de contacto: ${name}` },
