@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { uploadData } from "aws-amplify/storage";
-import { CheckCircle2, ExternalLink, MessageSquare, Upload } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Download, ExternalLink, Heart, MessageSquare, Upload, X } from "lucide-react";
 import { adminClient, errorMessage } from "@/lib/admin/client";
 import {
+  GALLERY_STATUSES,
   NETWORKS,
   PAYMENT_STATUSES,
   PROJECT_STATUSES,
@@ -57,6 +58,35 @@ type PortalTicket = {
   createdAt: string;
   comments: { author: string; fromClient?: boolean | null; text: string; at: string }[];
 };
+type PortalGallerySummary = {
+  id: string;
+  title: string;
+  shootDate?: string | null;
+  status: string;
+  count: number;
+  selectedCount: number;
+  cover?: string | null;
+};
+type PortalPhoto = {
+  path: string;
+  name: string;
+  size?: number | null;
+  selected: boolean;
+  comment?: string | null;
+  preview?: string | null;
+  download?: string | null;
+};
+type PortalGallery = {
+  id: string;
+  title: string;
+  shootDate?: string | null;
+  description?: string | null;
+  status: string;
+  maxSelections?: number | null;
+  downloadLink?: string | null;
+  clientComment?: string | null;
+  photos: PortalPhoto[];
+};
 type PortalData = {
   linked: boolean;
   client?: { name: string; contactName?: string | null; plan?: string | null };
@@ -65,10 +95,11 @@ type PortalData = {
   payments?: PortalPayment[];
   projects?: PortalProject[];
   tickets?: PortalTicket[];
+  galleries?: PortalGallerySummary[];
   paymentInfo?: string;
 };
 
-type Tab = "aprobar" | "calendario" | "pagos" | "proyectos" | "soporte";
+type Tab = "aprobar" | "calendario" | "fotos" | "pagos" | "proyectos" | "soporte";
 
 function parse<T>(value: unknown): T {
   return (typeof value === "string" ? JSON.parse(value) : value) as T;
@@ -113,10 +144,14 @@ export default function PortalPage() {
 
   const pendingPay = (data.payments ?? []).filter((p) => p.status === "pendiente" || p.status === "vencido");
   const openTickets = (data.tickets ?? []).filter((t) => t.status !== "resuelto");
+  const galleriesPending = (data.galleries ?? []).filter((g) => g.status === "publicada").length;
 
   const tabs: [Tab, string][] = [
     ["aprobar", `Por aprobar (${data.toApprove?.length ?? 0})`],
     ["calendario", "Próximas publicaciones"],
+    ...((data.galleries?.length ?? 0) > 0
+      ? ([["fotos", `Fotos${galleriesPending ? ` (${galleriesPending})` : ""}`]] as [Tab, string][])
+      : []),
     ["pagos", `Pagos${pendingPay.length ? ` (${pendingPay.length})` : ""}`],
     ...((data.projects?.length ?? 0) > 0 ? ([["proyectos", "Proyectos"]] as [Tab, string][]) : []),
     ["soporte", `Soporte${openTickets.length ? ` (${openTickets.length})` : ""}`],
@@ -149,6 +184,7 @@ export default function PortalPage() {
       <div className="mt-6">
         {tab === "aprobar" && <ToApprove posts={data.toApprove ?? []} onDone={load} />}
         {tab === "calendario" && <Upcoming posts={data.upcoming ?? []} />}
+        {tab === "fotos" && <Galleries galleries={data.galleries ?? []} onDone={load} />}
         {tab === "pagos" && <Payments payments={data.payments ?? []} info={data.paymentInfo} onDone={load} />}
         {tab === "proyectos" && <Projects projects={data.projects ?? []} />}
         {tab === "soporte" && <Support tickets={data.tickets ?? []} onDone={load} />}
@@ -597,6 +633,338 @@ function TicketThread({ ticket, onClose, onDone }: { ticket: PortalTicket; onClo
           </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Enviando..." : "Enviar mensaje"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ---------------- Fotos ----------------
+
+function Galleries({ galleries, onDone }: { galleries: PortalGallerySummary[]; onDone: () => void }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  if (openId) {
+    return (
+      <GalleryView
+        id={openId}
+        onBack={() => {
+          setOpenId(null);
+          onDone();
+        }}
+      />
+    );
+  }
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {galleries.map((g) => (
+        <button key={g.id} onClick={() => setOpenId(g.id)} className="text-left">
+          <Card className="h-full overflow-hidden p-0 transition hover:border-azul/40">
+            {g.cover ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={g.cover} alt="" className="aspect-[4/3] w-full object-cover" />
+            ) : (
+              <div className="aspect-[4/3] w-full bg-ink/5" />
+            )}
+            <div className="p-4">
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="font-display text-lg font-bold text-ink">{g.title}</h3>
+                <Badge option={findOption(GALLERY_STATUSES, g.status)} />
+              </div>
+              <p className="mt-1 text-sm text-ink/60">
+                {g.shootDate ? `${formatDate(g.shootDate)} · ` : ""}
+                {g.count} fotos{g.selectedCount ? ` · ${g.selectedCount} elegidas` : ""}
+              </p>
+            </div>
+          </Card>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function GalleryView({ id, onBack }: { id: string; onBack: () => void }) {
+  const [gallery, setGallery] = useState<PortalGallery | null>(null);
+  const [error, setError] = useState("");
+  const [viewer, setViewer] = useState<number | null>(null);
+  const [decision, setDecision] = useState<"aprobar" | "cambios" | null>(null);
+  const [downloading, setDownloading] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const { data, errors } = await adminClient.queries.portalGallery({ id });
+      if (errors) throw errors;
+      const res = parse<PortalGallery & { ok?: boolean; error?: string }>(data);
+      if (res.ok === false) throw new Error(res.error);
+      setGallery(res);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [id]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
+  if (error) return <Empty>No pudimos abrir la galería: {error}</Empty>;
+  if (!gallery) return <Empty>Cargando fotos...</Empty>;
+
+  const g = gallery;
+  const locked = g.status === "aprobada";
+  const chosen = g.photos.filter((p) => p.selected).length;
+
+  async function toggle(p: PortalPhoto) {
+    if (locked) return;
+    const next = !p.selected;
+    // Se marca al instante y se confirma con el servidor
+    setGallery((prev) =>
+      prev && { ...prev, photos: prev.photos.map((x) => (x.path === p.path ? { ...x, selected: next } : x)) }
+    );
+    try {
+      await action({ action: "selectPhoto", id: g.id, extra: p.path, text: next ? "1" : "0" });
+    } catch (err) {
+      alert(errorMessage(err));
+      setGallery((prev) =>
+        prev && { ...prev, photos: prev.photos.map((x) => (x.path === p.path ? { ...x, selected: !next } : x)) }
+      );
+    }
+  }
+
+  async function downloadAll(onlyChosen: boolean) {
+    const list = g.photos.filter((p) => p.download && (!onlyChosen || p.selected));
+    for (let i = 0; i < list.length; i++) {
+      setDownloading(`Descargando ${i + 1} de ${list.length}...`);
+      const a = document.createElement("a");
+      a.href = list[i].download!;
+      a.download = list[i].name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // Pausa corta para que el navegador no bloquee las descargas
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    setDownloading("");
+  }
+
+  return (
+    <>
+      <button onClick={onBack} className="flex items-center gap-1 text-sm text-ink/60 hover:text-ink">
+        <ArrowLeft size={16} /> Todas las galerías
+      </button>
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-2xl font-bold text-ink">{g.title}</h2>
+          <p className="text-sm text-ink/60">
+            {g.shootDate ? `${formatDate(g.shootDate)} · ` : ""}
+            {g.photos.length} fotos
+          </p>
+        </div>
+        <Badge option={findOption(GALLERY_STATUSES, g.status)} />
+      </div>
+      {g.description && <p className="mt-3 whitespace-pre-line text-sm text-ink/80">{g.description}</p>}
+
+      <Card className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+        <span className="flex-1 text-ink/70">
+          {locked
+            ? "Aprobaste esta galería. ¡Gracias!"
+            : g.maxSelections
+              ? `Toca el corazón para elegir tus favoritas: llevas ${chosen} de ${g.maxSelections}.`
+              : `Toca el corazón para marcar tus favoritas (${chosen} elegidas).`}
+        </span>
+        {!locked && (
+          <>
+            <Button onClick={() => setDecision("aprobar")}>
+              <span className="flex items-center gap-1">
+                <CheckCircle2 size={14} /> Aprobar
+              </span>
+            </Button>
+            <Button variant="ghost" onClick={() => setDecision("cambios")}>
+              Pedir cambios
+            </Button>
+          </>
+        )}
+      </Card>
+
+      <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+        <Button variant="ghost" className="px-3 py-1" onClick={() => downloadAll(false)} disabled={!!downloading}>
+          <span className="flex items-center gap-1">
+            <Download size={13} /> Descargar todas
+          </span>
+        </Button>
+        {chosen > 0 && (
+          <Button variant="ghost" className="px-3 py-1" onClick={() => downloadAll(true)} disabled={!!downloading}>
+            <span className="flex items-center gap-1">
+              <Download size={13} /> Descargar elegidas ({chosen})
+            </span>
+          </Button>
+        )}
+        {g.downloadLink && (
+          <a href={g.downloadLink} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-azul hover:underline">
+            <ExternalLink size={14} /> Descarga completa (zip)
+          </a>
+        )}
+        {downloading && <span className="text-azul">{downloading}</span>}
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {g.photos.map((p, i) => (
+          <div key={p.path} className="relative overflow-hidden rounded-sm border border-ink/10 bg-card">
+            <button onClick={() => setViewer(i)} className="block w-full">
+              {p.preview ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={p.preview} alt={p.name} loading="lazy" className="aspect-square w-full object-cover" />
+              ) : (
+                <div className="aspect-square w-full bg-ink/5" />
+              )}
+            </button>
+            <button
+              onClick={() => toggle(p)}
+              disabled={locked}
+              aria-label={p.selected ? "Quitar de favoritas" : "Elegir"}
+              className={`absolute right-2 top-2 rounded-full p-2 shadow ${
+                p.selected ? "bg-azul text-paper" : "bg-paper/90 text-ink/60"
+              } ${locked ? "cursor-default" : ""}`}
+            >
+              <Heart size={16} fill={p.selected ? "currentColor" : "none"} />
+            </button>
+            {p.download && (
+              <a
+                href={p.download}
+                download={p.name}
+                aria-label="Descargar"
+                className="absolute bottom-2 right-2 rounded-full bg-paper/90 p-2 text-ink/70 shadow hover:text-ink"
+              >
+                <Download size={14} />
+              </a>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {viewer != null && g.photos[viewer] && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-ink/90 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setViewer(null);
+          }}
+        >
+          <button onClick={() => setViewer(null)} aria-label="Cerrar" className="absolute right-4 top-4 text-paper">
+            <X size={28} />
+          </button>
+          {viewer > 0 && (
+            <button
+              onClick={() => setViewer(viewer - 1)}
+              className="absolute left-2 top-1/2 rounded-full bg-paper/20 px-3 py-2 text-2xl text-paper"
+              aria-label="Anterior"
+            >
+              ‹
+            </button>
+          )}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={g.photos[viewer].preview ?? ""}
+            alt={g.photos[viewer].name}
+            className="max-h-[85vh] max-w-full object-contain"
+          />
+          {viewer < g.photos.length - 1 && (
+            <button
+              onClick={() => setViewer(viewer + 1)}
+              className="absolute right-2 top-1/2 rounded-full bg-paper/20 px-3 py-2 text-2xl text-paper"
+              aria-label="Siguiente"
+            >
+              ›
+            </button>
+          )}
+          <div className="absolute bottom-4 flex gap-3">
+            <Button onClick={() => toggle(g.photos[viewer])} disabled={locked}>
+              <span className="flex items-center gap-1">
+                <Heart size={14} fill={g.photos[viewer].selected ? "currentColor" : "none"} />
+                {g.photos[viewer].selected ? "Elegida" : "Elegir"}
+              </span>
+            </Button>
+            {g.photos[viewer].download && (
+              <a
+                href={g.photos[viewer].download!}
+                download={g.photos[viewer].name}
+                className="rounded-full bg-paper px-4 py-2 font-mono text-xs uppercase tracking-wider text-ink"
+              >
+                Descargar
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
+      {decision && (
+        <GalleryDecisionModal
+          gallery={g}
+          kind={decision}
+          chosen={chosen}
+          onClose={() => setDecision(null)}
+          onDone={() => {
+            setDecision(null);
+            load();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function GalleryDecisionModal({
+  gallery,
+  kind,
+  chosen,
+  onClose,
+  onDone,
+}: {
+  gallery: PortalGallery;
+  kind: "aprobar" | "cambios";
+  chosen: number;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await action({ action: kind === "aprobar" ? "approveGallery" : "galleryChanges", id: gallery.id, text });
+      onDone();
+    } catch (err) {
+      alert(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+  const missing = gallery.maxSelections ? gallery.maxSelections - chosen : 0;
+  return (
+    <Modal title={kind === "aprobar" ? "Aprobar fotos" : "Pedir cambios"} onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {kind === "aprobar" && (
+          <p className="text-sm text-ink/70">
+            {chosen > 0 ? `Elegiste ${chosen} fotos. ` : ""}
+            {missing > 0 ? `Todavía puedes elegir ${missing} más. ` : ""}
+            Al aprobar ya no podrás cambiar tu selección.
+          </p>
+        )}
+        <Field label={kind === "aprobar" ? "Comentario (opcional)" : "¿Qué te gustaría cambiar?"}>
+          <textarea
+            required={kind === "cambios"}
+            rows={4}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className={inputClass}
+          />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Enviando..." : kind === "aprobar" ? "Aprobar" : "Enviar"}
           </Button>
         </div>
       </form>

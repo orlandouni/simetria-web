@@ -12,6 +12,12 @@ export const storage = defineStorage({
     "contenido/*": [
       allow.groups(["admin", "community", "disenador", "creador", "fotografo"]).to(["read", "write", "delete"]),
     ],
+    // Fotos de los fotoshoots que se entregan al cliente. El cliente no lee
+    // directo: el portal le da links temporales solo de sus galerías.
+    "galerias/*": [
+      allow.groups(["admin", "fotografo"]).to(["read", "write", "delete"]),
+      allow.groups(["community", "disenador", "creador"]).to(["read"]),
+    ],
     // Comprobantes de pago que suben los clientes desde su portal
     "portal/{entity_id}/*": [
       allow.entity("identity").to(["read", "write"]),

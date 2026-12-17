@@ -42,6 +42,27 @@ async function signed(path: string): Promise<string | null> {
   }
 }
 
+/** Link temporal que fuerza la descarga con el nombre original del archivo. */
+async function signedDownload(path: string, name: string): Promise<string | null> {
+  const bucket = process.env.MEDIA_BUCKET;
+  if (!bucket || !path) return null;
+  try {
+    // Nombre en ASCII para navegadores viejos y el original (con acentos) codificado
+    const ascii = name.normalize("NFD").replace(/[^\x20-\x7e]/g, "").replace(/["\\]/g, "_") || "foto";
+    return await getSignedUrl(
+      s3,
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: path,
+        ResponseContentDisposition: `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      }),
+      { expiresIn: 3600 }
+    );
+  } catch {
+    return null;
+  }
+}
+
 async function getClient(id: string): Promise<Client | null> {
   const { data } = await db.models.Client.get({ id }, { selectionSet: CLIENT_FIELDS });
   return data ?? null;
@@ -62,7 +83,7 @@ function today(): string {
 }
 
 async function getData(client: Client) {
-  const [posts, payments, projects, tickets] = await Promise.all([
+  const [posts, payments, projects, tickets, galleries] = await Promise.all([
     listAll((nextToken) =>
       db.models.ContentPost.list({ filter: { clientId: { eq: client.id } }, nextToken })
     ),
@@ -75,6 +96,9 @@ async function getData(client: Client) {
       })
     ),
     listAll((nextToken) => db.models.Ticket.list({ filter: { clientId: { eq: client.id } }, nextToken })),
+    listAll((nextToken) =>
+      db.models.PhotoGallery.list({ filter: { clientId: { eq: client.id } }, nextToken })
+    ),
   ]);
 
   const t = today();
@@ -151,7 +175,70 @@ async function getData(client: Client) {
         createdAt: tk.createdAt,
         comments: tk.comments ?? [],
       })),
+    galleries: await Promise.all(
+      galleries
+        .filter((g) => g.status !== "borrador")
+        .sort((a, b) => (b.shootDate ?? b.createdAt).localeCompare(a.shootDate ?? a.createdAt))
+        .map(async (g) => {
+          const photos = (g.photos ?? []).filter(Boolean) as Photo[];
+          const first = photos[0];
+          return {
+            id: g.id,
+            title: g.title,
+            shootDate: g.shootDate,
+            status: g.status,
+            count: photos.length,
+            selectedCount: photos.filter((p) => p.selected).length,
+            cover: first ? await signed(first.previewPath || first.path) : null,
+          };
+        })
+    ),
     paymentInfo: process.env.PAYMENT_INFO ?? "",
+  };
+}
+
+type Photo = {
+  path: string;
+  previewPath?: string | null;
+  name: string;
+  size?: number | null;
+  selected?: boolean | null;
+  comment?: string | null;
+};
+
+async function ownedGallery(client: Client, id?: string | null) {
+  if (!id) throw new PortalError("Falta la galería");
+  const { data } = await db.models.PhotoGallery.get({ id });
+  if (!data || data.clientId !== client.id || data.status === "borrador") {
+    throw new PortalError("Galería no encontrada");
+  }
+  return data;
+}
+
+/** Galería completa con links temporales (1 hora) para ver y descargar cada foto. */
+async function getGallery(client: Client, id: string) {
+  const g = await ownedGallery(client, id);
+  const photos = (g.photos ?? []).filter(Boolean) as Photo[];
+  return {
+    id: g.id,
+    title: g.title,
+    shootDate: g.shootDate,
+    description: g.description,
+    status: g.status,
+    maxSelections: g.maxSelections,
+    downloadLink: g.downloadLink,
+    clientComment: g.clientComment,
+    photos: await Promise.all(
+      photos.map(async (p) => ({
+        path: p.path,
+        name: p.name,
+        size: p.size,
+        selected: !!p.selected,
+        comment: p.comment,
+        preview: await signed(p.previewPath || p.path),
+        download: await signedDownload(p.path, p.name),
+      }))
+    ),
   };
 }
 
@@ -256,6 +343,43 @@ async function doAction(sub: string, name: string, args: Args) {
       });
       return { ok: true };
     }
+    // Marcar / desmarcar una foto como elegida. id = galería, extra = ruta de la foto, text = "1" o "0"
+    case "selectPhoto": {
+      const g = await ownedGallery(client, args.id);
+      if (g.status === "aprobada") throw new PortalError("Esta galería ya está aprobada");
+      const photos = (g.photos ?? []).filter(Boolean) as Photo[];
+      const target = photos.find((p) => p.path === args.extra);
+      if (!target) throw new PortalError("Foto no encontrada");
+      const select = args.text === "1";
+      if (select && g.maxSelections && photos.filter((p) => p.selected).length >= g.maxSelections) {
+        throw new PortalError(`Puedes elegir hasta ${g.maxSelections} fotos`);
+      }
+      target.selected = select;
+      await db.models.PhotoGallery.update({ id: g.id, photos });
+      return { ok: true };
+    }
+    case "approveGallery": {
+      const g = await ownedGallery(client, args.id);
+      await db.models.PhotoGallery.update({
+        id: g.id,
+        status: "aprobada",
+        clientComment: (args.text ?? "").trim().slice(0, 5000) || null,
+        clientDecisionAt: now,
+      });
+      return { ok: true };
+    }
+    case "galleryChanges": {
+      const g = await ownedGallery(client, args.id);
+      const comment = (args.text ?? "").trim();
+      if (!comment) throw new PortalError("Cuéntanos qué necesitas");
+      await db.models.PhotoGallery.update({
+        id: g.id,
+        status: "cambios",
+        clientComment: comment.slice(0, 5000),
+        clientDecisionAt: now,
+      });
+      return { ok: true };
+    }
     default:
       throw new PortalError(`Acción desconocida: ${name}/${action}`);
   }
@@ -271,6 +395,11 @@ export const handler = async (event: AppSyncResolverEvent<Args>) => {
       const client = await clientOf(sub);
       if (!client) return { linked: false };
       return await getData(client);
+    }
+    if (event.info.fieldName === "portalGallery") {
+      const client = await clientOf(sub);
+      if (!client) throw new PortalError("Tu cuenta todavía no está ligada a un cliente");
+      return await getGallery(client, event.arguments?.id ?? "");
     }
     return await doAction(sub, event.info.fieldName, event.arguments ?? {});
   } catch (err) {

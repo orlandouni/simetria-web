@@ -1,13 +1,15 @@
 import { defineBackend } from "@aws-amplify/backend";
 import { Policy, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
-import { StartingPosition } from "aws-cdk-lib/aws-lambda";
+import { FunctionUrlAuthType, StartingPosition } from "aws-cdk-lib/aws-lambda";
+import { Stack } from "aws-cdk-lib";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
 import { storage } from "./storage/resource";
 import { notifyContact } from "./functions/notify-contact/resource";
 import { sendEmail } from "./functions/send-email/resource";
 import { portal } from "./functions/portal/resource";
+import { socialMetrics } from "./functions/social-metrics/resource";
 
 const backend = defineBackend({
   auth,
@@ -16,6 +18,7 @@ const backend = defineBackend({
   notifyContact,
   sendEmail,
   portal,
+  socialMetrics,
 });
 
 // Desactivar el registro público: solo un administrador puede crear usuarios
@@ -61,6 +64,22 @@ backend.portal.addEnvironment(
   "PAYMENT_INFO",
   "Transferencia a: [Banco] · CLABE [000000000000000000] · A nombre de [Titular]. Envía tu comprobante desde este portal."
 );
+
+// ---------- Métricas de redes (Meta / TikTok) ----------
+// Los tokens viven en SSM Parameter Store bajo /simetria/social/ (ver
+// README-metricas.md). La función los lee y guarda ahí los tokens de TikTok.
+const socialLambda = backend.socialMetrics.resources.lambda;
+const socialStack = Stack.of(socialLambda);
+socialLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ["ssm:GetParameter", "ssm:PutParameter"],
+    resources: [`arn:aws:ssm:${socialStack.region}:${socialStack.account}:parameter/simetria/social/*`],
+  })
+);
+// URL pública a la que TikTok regresa después de que el cliente autoriza.
+// La protege un "state" firmado; sin él responde 400.
+const socialUrl = socialLambda.addFunctionUrl({ authType: FunctionUrlAuthType.NONE });
+backend.addOutput({ custom: { socialCallbackUrl: socialUrl.url } });
 
 const contactTable = backend.data.resources.tables["ContactSubmission"];
 backend.notifyContact.resources.lambda.addEventSource(

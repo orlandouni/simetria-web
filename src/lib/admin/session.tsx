@@ -31,10 +31,10 @@ export const useSession = () => useContext(SessionContext);
 export function canSee(role: string, section: string): boolean {
   if (role === "admin") return true;
   const team: Record<string, string[]> = {
-    community: ["resumen", "tareas", "clientes", "contenido", "proyectos", "reportes"],
-    disenador: ["resumen", "tareas", "clientes", "contenido", "proyectos"],
-    creador: ["resumen", "tareas", "clientes", "contenido", "proyectos"],
-    fotografo: ["resumen", "tareas", "clientes", "contenido", "proyectos"],
+    community: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos", "reportes"],
+    disenador: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos"],
+    creador: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos"],
+    fotografo: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos"],
   };
   return team[role]?.includes(section) ?? false;
 }

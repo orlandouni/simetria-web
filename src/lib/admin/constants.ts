@@ -192,3 +192,17 @@ export const TICKET_KINDS: Option[] = [
   { value: "contenido", label: "Contenido", color: "" },
   { value: "otro", label: "Otro", color: "" },
 ];
+
+// ---------- Fotoshoots ----------
+export const GALLERY_STATUSES: Option[] = [
+  { value: "borrador", label: "Borrador (solo equipo)", color: "bg-ink/5 text-ink/60 border-ink/15" },
+  { value: "publicada", label: "Esperando al cliente", color: "bg-azul/10 text-azul border-azul/30" },
+  { value: "cambios", label: "Pidió cambios", color: "bg-amber-50 text-amber-700 border-amber-300" },
+  { value: "aprobada", label: "Aprobada", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
+];
+
+export function fileSize(bytes?: number | null): string {
+  if (!bytes) return "";
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

@@ -16,6 +16,7 @@ import {
 import { NETWORKS, labelOf, monthKey, monthLabel, num, toISODate } from "@/lib/admin/constants";
 import { Button, Card, Empty, Field, PageHeader, inputClass } from "@/components/admin/ui";
 import { useSession } from "@/lib/admin/session";
+import SocialMetricsPanel, { type SyncedMetrics } from "@/components/admin/SocialMetricsPanel";
 
 type MetricRow = {
   network: string;
@@ -25,9 +26,11 @@ type MetricRow = {
   impressions: string;
   interactions: string;
   profileVisits: string;
+  source: string; // manual | auto
+  syncedAt: string;
 };
 
-const METRIC_FIELDS: { key: keyof Omit<MetricRow, "network">; label: string }[] = [
+const METRIC_FIELDS: { key: keyof Omit<MetricRow, "network" | "source" | "syncedAt">; label: string }[] = [
   { key: "followersStart", label: "Seguidores al inicio" },
   { key: "followersEnd", label: "Seguidores al cierre" },
   { key: "reach", label: "Alcance" },
@@ -48,6 +51,8 @@ function rowFromMetrics(m: NetworkMetrics): MetricRow {
     impressions: toStr(m.impressions),
     interactions: toStr(m.interactions),
     profileVisits: toStr(m.profileVisits),
+    source: m.source ?? "manual",
+    syncedAt: m.syncedAt ?? "",
   };
 }
 
@@ -60,6 +65,8 @@ function emptyRow(network: string, followersStart = ""): MetricRow {
     impressions: "",
     interactions: "",
     profileVisits: "",
+    source: "manual",
+    syncedAt: "",
   };
 }
 
@@ -181,6 +188,8 @@ function Reportes() {
         impressions: toInt(r.impressions),
         interactions: toInt(r.interactions),
         profileVisits: toInt(r.profileVisits),
+        source: r.source || "manual",
+        syncedAt: r.syncedAt || null,
       })),
       highlights: highlights.trim() || null,
       recommendations: recommendations.trim() || null,
@@ -207,6 +216,27 @@ function Reportes() {
   }
 
   const usedNetworks = new Set(rows.map((r) => r.network));
+
+  /** Mete lo que trajeron las APIs en el formulario; lo que venga vacío se deja como estaba (captura manual). */
+  function applySynced(results: SyncedMetrics[], syncedAt: string) {
+    setRows((prev) => {
+      const next = [...prev];
+      for (const r of results) {
+        let i = next.findIndex((row) => row.network === r.network);
+        if (i === -1) {
+          next.push(emptyRow(r.network));
+          i = next.length - 1;
+        }
+        const row = { ...next[i], source: "auto", syncedAt };
+        const m = r.metrics ?? {};
+        (["followersEnd", "reach", "impressions", "interactions", "profileVisits"] as const).forEach((k) => {
+          if (m[k] != null) row[k] = String(m[k]);
+        });
+        next[i] = row;
+      }
+      return next;
+    });
+  }
 
   return (
     <>
@@ -271,6 +301,13 @@ function Reportes() {
               </p>
             </Card>
 
+            <SocialMetricsPanel
+              client={client}
+              month={month}
+              isAdmin={session.isAdmin}
+              onResults={applySynced}
+            />
+
             {rows.map((r, i) => (
               <Card key={i}>
                 <div className="flex items-center justify-between">
@@ -285,6 +322,11 @@ function Reportes() {
                       </option>
                     ))}
                   </select>
+                  {r.source === "auto" && (
+                    <span className="ml-2 flex-1 text-[11px] text-azul">
+                      Traído de la API{r.syncedAt ? ` el ${new Date(r.syncedAt).toLocaleDateString("es-MX")}` : ""}
+                    </span>
+                  )}
                   <button
                     onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
                     aria-label="Quitar red"
@@ -482,6 +524,17 @@ function ReportPreview({
           <h3 className="font-display text-lg font-bold">Siguientes pasos</h3>
           <p className="mt-1 whitespace-pre-line text-sm text-ink/80">{recommendations}</p>
         </section>
+      )}
+
+      {rows.some((r) => r.source === "auto") && (
+        <p className="mt-6 text-[10px] text-ink/40">
+          Datos de{" "}
+          {rows
+            .filter((r) => r.source === "auto")
+            .map((r) => labelOf(NETWORKS, r.network))
+            .join(", ")}{" "}
+          obtenidos directamente de la plataforma.
+        </p>
       )}
 
       <footer className="mt-8 border-t border-ink/10 pt-3 font-mono text-[10px] uppercase tracking-wider text-ink/40">

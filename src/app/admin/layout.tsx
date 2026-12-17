@@ -19,6 +19,8 @@ import {
   FileText,
   UserCog,
   KanbanSquare,
+  Camera,
+  Tags,
 } from "lucide-react";
 import "@/lib/amplifyClient";
 import { adminClient, errorMessage, listAll } from "@/lib/admin/client";
@@ -32,10 +34,12 @@ const nav = [
   { href: "/admin/leads", section: "leads", label: "Leads", icon: Inbox },
   { href: "/admin/clientes", section: "clientes", label: "Clientes", icon: Users },
   { href: "/admin/contenido", section: "contenido", label: "Calendario", icon: CalendarDays },
+  { href: "/admin/fotoshoots", section: "fotoshoots", label: "Fotoshoots", icon: Camera },
   { href: "/admin/reportes", section: "reportes", label: "Reportes", icon: BarChart3 },
   { href: "/admin/proyectos", section: "proyectos", label: "Proyectos y tickets", icon: KanbanSquare },
   { href: "/admin/cobros", section: "cobros", label: "Cobros", icon: Wallet },
   { href: "/admin/cotizaciones", section: "cotizaciones", label: "Cotizaciones", icon: FileText },
+  { href: "/admin/catalogo", section: "catalogo", label: "Catálogo y precios", icon: Tags },
   { href: "/admin/equipo", section: "equipo", label: "Equipo", icon: UserCog },
   { href: "/admin/portafolio", section: "portafolio", label: "Portafolio web", icon: Images },
 ];

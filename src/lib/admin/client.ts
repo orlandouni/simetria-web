@@ -21,6 +21,9 @@ export type ServicePackage = Schema["ServicePackage"]["type"];
 export type Quote = Schema["Quote"]["type"];
 export type QuoteItem = Schema["QuoteItem"]["type"];
 export type NetworkMetrics = Schema["NetworkMetrics"]["type"];
+export type PhotoGallery = Schema["PhotoGallery"]["type"];
+export type GalleryPhoto = Schema["GalleryPhoto"]["type"];
+export type SocialAccount = Schema["SocialAccount"]["type"];
 
 /** Lista todos los registros de un modelo recorriendo las páginas. */
 export async function listAll<T>(

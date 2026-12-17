@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { ArrowLeft, Mail, Plus, Printer, Trash2 } from "lucide-react";
 import {
   adminClient,
@@ -17,7 +18,6 @@ import {
   BILLING,
   IVA,
   QUOTE_STATUSES,
-  SERVICES,
   addDays,
   findOption,
   formatDate,
@@ -25,9 +25,7 @@ import {
   money,
   toISODate,
 } from "@/lib/admin/constants";
-import { Badge, Button, Card, Empty, Field, Modal, PageHeader, inputClass } from "@/components/admin/ui";
-
-type Tab = "cotizaciones" | "paquetes";
+import { Badge, Button, Empty, Field, Modal, PageHeader, inputClass } from "@/components/admin/ui";
 
 type ItemDraft = { description: string; detail: string; quantity: string; unitPrice: string; billing: string };
 
@@ -58,7 +56,6 @@ function totals(items: QuoteItem[] | ItemDraft[], discount: number, includeTax: 
 }
 
 export default function CotizacionesPage() {
-  const [tab, setTab] = useState<Tab>("cotizaciones");
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [packages, setPackages] = useState<ServicePackage[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
@@ -66,7 +63,6 @@ export default function CotizacionesPage() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Quote | "new" | null>(null);
   const [viewing, setViewing] = useState<Quote | null>(null);
-  const [editingPkg, setEditingPkg] = useState<ServicePackage | "new" | null>(null);
 
   const load = useCallback(async () => {
     const [q, p, c, l] = await Promise.all([
@@ -111,48 +107,38 @@ export default function CotizacionesPage() {
         title="Cotizaciones"
         subtitle="Arma propuestas desde tu catálogo de paquetes y descárgalas en PDF."
         actions={
-          tab === "cotizaciones" ? (
+          <>
+            <Link
+              href="/admin/catalogo"
+              className="rounded-full border border-ink/20 px-4 py-2 font-mono text-xs uppercase tracking-wider text-ink hover:bg-ink/5"
+            >
+              Catálogo y precios ({packages.filter((p) => p.active !== false).length})
+            </Link>
             <Button onClick={() => setEditing("new")}>
               <span className="flex items-center gap-1">
                 <Plus size={14} /> Nueva cotización
               </span>
             </Button>
-          ) : (
-            <Button onClick={() => setEditingPkg("new")}>
-              <span className="flex items-center gap-1">
-                <Plus size={14} /> Nuevo paquete
-              </span>
-            </Button>
-          )
+          </>
         }
       />
 
-      <div className="mt-6 flex rounded-full border border-ink/15 p-0.5 w-fit">
-        {(
-          [
-            ["cotizaciones", `Cotizaciones (${quotes.length})`],
-            ["paquetes", `Catálogo de paquetes (${packages.length})`],
-          ] as [Tab, string][]
-        ).map(([v, label]) => (
-          <button
-            key={v}
-            onClick={() => setTab(v)}
-            className={`rounded-full px-3 py-1 text-xs ${tab === v ? "bg-ink text-paper" : "text-ink/60"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
       {loading ? (
         <Empty>Cargando...</Empty>
-      ) : tab === "cotizaciones" ? (
-        quotes.length === 0 ? (
+      ) : quotes.length === 0 ? (
           <Empty>
             Todavía no hay cotizaciones.{" "}
-            {packages.length === 0 && "Te conviene empezar cargando tus paquetes en el catálogo."}
+            {packages.length === 0 && (
+              <>
+                Te conviene empezar cargando tus paquetes en el{" "}
+                <Link href="/admin/catalogo" className="text-azul hover:underline">
+                  catálogo
+                </Link>
+                .
+              </>
+            )}
           </Empty>
-        ) : (
+      ) : (
           <div className="mt-4 divide-y divide-ink/10 rounded-sm border border-ink/10 bg-card">
             {quotes.map((q) => {
               const t = totals(
@@ -180,41 +166,6 @@ export default function CotizacionesPage() {
               );
             })}
           </div>
-        )
-      ) : packages.length === 0 ? (
-        <Empty>Agrega tus paquetes (ej. &quot;Redes Básico: 8 posts al mes&quot;) para armar cotizaciones más rápido.</Empty>
-      ) : (
-        <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {packages.map((p) => (
-            <Card key={p.id} className={p.active === false ? "opacity-50" : ""}>
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-mono text-[10px] uppercase tracking-wider text-ink/40">
-                    {labelOf(SERVICES, p.category)}
-                  </p>
-                  <h3 className="font-display text-lg font-bold text-ink">{p.name}</h3>
-                </div>
-                <Button variant="ghost" className="px-3 py-1" onClick={() => setEditingPkg(p)}>
-                  Editar
-                </Button>
-              </div>
-              <p className="mt-2 font-display text-2xl font-bold text-ink">
-                {money(p.price)}
-                <span className="text-sm font-normal text-ink/50">
-                  {p.billing === "mensual" ? " / mes" : " pago único"}
-                </span>
-              </p>
-              {p.description && <p className="mt-2 text-sm text-ink/60">{p.description}</p>}
-              {(p.includes ?? []).length > 0 && (
-                <ul className="mt-3 space-y-1 text-sm text-ink/70">
-                  {(p.includes ?? []).map((i, k) => (
-                    <li key={k}>• {i}</li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          ))}
-        </div>
       )}
 
       {editing && (
@@ -232,160 +183,7 @@ export default function CotizacionesPage() {
           }}
         />
       )}
-      {editingPkg && (
-        <PackageModal
-          pkg={editingPkg === "new" ? undefined : editingPkg}
-          onClose={() => setEditingPkg(null)}
-          onSaved={async () => {
-            setEditingPkg(null);
-            await load();
-          }}
-        />
-      )}
     </>
-  );
-}
-
-// ---------------- Paquetes ----------------
-
-function PackageModal({
-  pkg,
-  onClose,
-  onSaved,
-}: {
-  pkg?: ServicePackage;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [name, setName] = useState(pkg?.name ?? "");
-  const [category, setCategory] = useState(pkg?.category ?? "redes");
-  const [description, setDescription] = useState(pkg?.description ?? "");
-  const [includes, setIncludes] = useState((pkg?.includes ?? []).join("\n"));
-  const [price, setPrice] = useState(pkg ? String(pkg.price) : "");
-  const [billing, setBilling] = useState(pkg?.billing ?? "mensual");
-  const [order, setOrder] = useState(pkg?.order != null ? String(pkg.order) : "");
-  const [active, setActive] = useState(pkg?.active !== false);
-  const [saving, setSaving] = useState(false);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    const payload = {
-      name: name.trim(),
-      category,
-      description: description.trim() || null,
-      includes: includes
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean),
-      price: Number(price),
-      billing,
-      order: order ? Number(order) : null,
-      active,
-    };
-    try {
-      const res = pkg
-        ? await adminClient.models.ServicePackage.update({ id: pkg.id, ...payload })
-        : await adminClient.models.ServicePackage.create(payload);
-      if (res.errors) throw res.errors;
-      onSaved();
-    } catch (err) {
-      alert("Error al guardar: " + errorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!pkg || !confirm(`¿Eliminar el paquete "${pkg.name}"? Las cotizaciones ya hechas no cambian.`)) return;
-    const { errors } = await adminClient.models.ServicePackage.delete({ id: pkg.id });
-    if (errors) alert("Error al eliminar: " + errorMessage(errors));
-    else onSaved();
-  }
-
-  return (
-    <Modal title={pkg ? "Editar paquete" : "Nuevo paquete"} onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <Field label="Nombre *">
-          <input
-            required
-            value={name}
-            placeholder="Ej. Redes Básico"
-            onChange={(e) => setName(e.target.value)}
-            className={inputClass}
-          />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Servicio">
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputClass}>
-              {SERVICES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Precio (MXN) *">
-            <input
-              required
-              type="number"
-              min="0"
-              step="any"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              className={inputClass}
-            />
-          </Field>
-          <Field label="Cobro">
-            <select value={billing} onChange={(e) => setBilling(e.target.value)} className={inputClass}>
-              {BILLING.map((b) => (
-                <option key={b.value} value={b.value}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        <Field label="Descripción corta">
-          <input value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} />
-        </Field>
-        <Field label="Qué incluye (una cosa por línea)">
-          <textarea
-            rows={5}
-            value={includes}
-            placeholder={"8 publicaciones al mes\n8 historias\nReporte mensual"}
-            onChange={(e) => setIncludes(e.target.value)}
-            className={inputClass}
-          />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Orden en la lista">
-            <input type="number" value={order} onChange={(e) => setOrder(e.target.value)} className={inputClass} />
-          </Field>
-          <label className="flex items-center gap-2 pt-5 text-sm text-ink/70">
-            <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-            Activo (se puede usar en cotizaciones)
-          </label>
-        </div>
-        <div className="flex justify-between gap-2">
-          <div>
-            {pkg && (
-              <Button type="button" variant="danger" onClick={handleDelete}>
-                Eliminar
-              </Button>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {saving ? "Guardando..." : "Guardar"}
-            </Button>
-          </div>
-        </div>
-      </form>
-    </Modal>
   );
 }
 

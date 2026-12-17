@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Mail, AtSign, MessageCircle, Send } from "lucide-react";
 import { client } from "@/lib/amplifyClient";
@@ -12,6 +12,13 @@ export default function ContactoPage() {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
+
+  // Si viene de "Lo quiero" en /servicios, deja escrito el paquete elegido
+  useEffect(() => {
+    const paquete = new URLSearchParams(window.location.search).get("paquete");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (paquete) setMessage(`Hola, me interesa el paquete "${paquete.slice(0, 100)}". `);
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

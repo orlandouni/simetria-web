@@ -1,6 +1,7 @@
 import { type ClientSchema, a, defineData } from "@aws-amplify/backend";
 import { sendEmail } from "../functions/send-email/resource";
 import { portal } from "../functions/portal/resource";
+import { socialMetrics } from "../functions/social-metrics/resource";
 
 /**
  * Modelos de datos de Simetría.
@@ -109,6 +110,8 @@ const schema = a
     impressions: a.integer(),
     interactions: a.integer(),
     profileVisits: a.integer(),
+    source: a.string(), // manual | auto (traído de la API de Meta/TikTok)
+    syncedAt: a.datetime(),
   }),
 
   MonthlyReport: a
@@ -214,6 +217,72 @@ const schema = a
     })
     .authorization((allow) => [allow.group("admin"), allow.groups(TEAM).to(["read", "update"])]),
 
+  // ---------- Entrega de fotoshoots ----------
+  // Cada foto vive en S3 bajo galerias/{clientId}/{galleryId}/. "path" es el
+  // original (lo que se descarga) y "previewPath" una versión ligera para verla.
+  GalleryPhoto: a.customType({
+    path: a.string().required(),
+    previewPath: a.string(),
+    name: a.string().required(),
+    size: a.integer(),
+    selected: a.boolean(), // el cliente la aprobó / eligió
+    comment: a.string(), // comentario del cliente sobre esta foto
+  }),
+
+  PhotoGallery: a
+    .model({
+      clientId: a.id().required(),
+      title: a.string().required(), // "Fotoshoot producto diciembre"
+      shootDate: a.date(),
+      taskId: a.id(), // tarea del calendario del fotoshoot (opcional)
+      description: a.string(), // mensaje para el cliente
+      // borrador (solo equipo) | publicada (el cliente la ve) | aprobada | cambios
+      status: a.string().required(),
+      photos: a.ref("GalleryPhoto").array(),
+      maxSelections: a.integer(), // cuántas fotos puede elegir el cliente (vacío = sin límite)
+      downloadLink: a.string(), // opcional: zip en Drive/WeTransfer
+      clientComment: a.string(),
+      clientDecisionAt: a.datetime(),
+      publishedAt: a.datetime(),
+    })
+    .authorization((allow) => [
+      allow.group("admin"),
+      allow.group("fotografo").to(["create", "read", "update"]),
+      allow.groups(["community", "disenador", "creador"]).to(["read"]),
+    ]),
+
+  // ---------- Métricas automáticas (Meta / TikTok) ----------
+  // Cuenta de red social de un cliente de la que se traen métricas. Los tokens
+  // NO se guardan aquí: viven en SSM Parameter Store (/simetria/social/...).
+  SocialAccount: a
+    .model({
+      clientId: a.id().required(),
+      network: a.string().required(), // instagram | facebook | tiktok
+      accountId: a.string(), // id de la cuenta de IG business, página de FB u open_id de TikTok
+      accountName: a.string(), // @usuario o nombre de la página
+      enabled: a.boolean(),
+      lastSyncAt: a.datetime(),
+      lastError: a.string(),
+    })
+    .authorization((allow) => [allow.group("admin"), allow.group("community").to(["read"])]),
+
+  // Trae las métricas del mes de las cuentas conectadas de un cliente.
+  socialSync: a
+    .mutation()
+    .arguments({ clientId: a.string().required(), month: a.string().required() })
+    .returns(a.json())
+    .authorization((allow) => [allow.groups(["admin", "community"])])
+    .handler(a.handler.function(socialMetrics)),
+
+  // Estado de la integración y utilidades de conexión (solo admin):
+  // action = status | metaAccounts | tiktokAuthUrl
+  socialAdmin: a
+    .mutation()
+    .arguments({ action: a.string().required(), clientId: a.string(), redirectUri: a.string() })
+    .returns(a.json())
+    .authorization((allow) => [allow.group("admin")])
+    .handler(a.handler.function(socialMetrics)),
+
   // ---------- Dinero (solo admin) ----------
   Payment: a
     .model({
@@ -245,8 +314,12 @@ const schema = a
       billing: a.string().required(), // mensual | unico
       active: a.boolean(),
       order: a.integer(),
+      showOnWeb: a.boolean(), // se muestra en /servicios del sitio público
+      priceLabel: a.string(), // texto antes del precio, ej. "Desde"
+      featured: a.boolean(), // resaltado como "el más pedido" en el sitio
     })
-    .authorization((allow) => [allow.group("admin")]),
+    // El sitio público lee el catálogo (y filtra los que tienen showOnWeb).
+    .authorization((allow) => [allow.publicApiKey().to(["read"]), allow.group("admin")]),
 
   QuoteItem: a.customType({
     description: a.string().required(),
@@ -295,10 +368,20 @@ const schema = a
     .authorization((allow) => [allow.group("cliente")])
     .handler(a.handler.function(portal)),
 
+  // Fotos de una galería del cliente, con links temporales para ver y descargar.
+  portalGallery: a
+    .query()
+    .arguments({ id: a.string().required() })
+    .returns(a.json())
+    .authorization((allow) => [allow.group("cliente")])
+    .handler(a.handler.function(portal)),
+
   portalAction: a
     .mutation()
     .arguments({
-      action: a.string().required(), // link | approvePost | requestChanges | attachReceipt | createTicket | commentTicket
+      // link | approvePost | requestChanges | attachReceipt | createTicket | commentTicket
+      // | selectPhoto | approveGallery | galleryChanges
+      action: a.string().required(),
       id: a.string(),
       text: a.string(),
       extra: a.string(),
@@ -319,8 +402,8 @@ const schema = a
     .authorization((allow) => [allow.group("admin")])
     .handler(a.handler.function(sendEmail)),
   })
-  // La función del portal puede leer y escribir los datos (ella aplica los permisos)
-  .authorization((allow) => [allow.resource(portal)]);
+  // Las funciones del portal y de métricas pueden leer y escribir los datos (ellas aplican los permisos)
+  .authorization((allow) => [allow.resource(portal), allow.resource(socialMetrics)]);
 
 export type Schema = ClientSchema<typeof schema>;
 

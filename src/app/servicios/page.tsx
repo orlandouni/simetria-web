@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import Link from "next/link";
 import Image from "next/image";
 import { Camera, Globe, Megaphone, Check } from "lucide-react";
+import PublicPackages from "@/components/PublicPackages";
 
 const services = [
   {
@@ -171,6 +172,9 @@ export default function ServiciosPage() {
           );
         })}
       </section>
+
+      {/* Paquetes y precios (vienen del catálogo del admin) */}
+      <PublicPackages />
 
       {/* CTA */}
       <section className="mx-auto mt-32 max-w-6xl">
