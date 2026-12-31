@@ -22,6 +22,7 @@ import {
   Camera,
   Tags,
   FileSignature,
+  FolderOpen,
 } from "lucide-react";
 import "@/lib/amplifyClient";
 import { adminClient, errorMessage, listAll } from "@/lib/admin/client";
@@ -37,6 +38,7 @@ const nav = [
   { href: "/admin/clientes", section: "clientes", label: "Clientes", icon: Users },
   { href: "/admin/contenido", section: "contenido", label: "Calendario", icon: CalendarDays },
   { href: "/admin/fotoshoots", section: "fotoshoots", label: "Fotoshoots", icon: Camera },
+  { href: "/admin/materiales", section: "materiales", label: "Materiales", icon: FolderOpen },
   { href: "/admin/reportes", section: "reportes", label: "Reportes", icon: BarChart3 },
   { href: "/admin/proyectos", section: "proyectos", label: "Proyectos y tickets", icon: KanbanSquare },
   { href: "/admin/cobros", section: "cobros", label: "Cobros", icon: Wallet },

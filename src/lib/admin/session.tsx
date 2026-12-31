@@ -40,7 +40,10 @@ export function isMyTask(
   return task.assigneeOwner === session.ownerKey || (!!session.memberId && task.assigneeId === session.memberId);
 }
 
-/** Las tareas ya completadas (y su comprobante) solo las ven admin, desarrollador y quien las hizo. */
+/**
+ * Las tareas ya completadas (y su comprobante) solo las ven admin, desarrollador y quien las hizo.
+ * Sus archivos y links sí los ve todo el equipo en /admin/materiales, sin notas ni responsable.
+ */
 export function canSeeTask(
   session: AdminSession,
   task: { status: string; assigneeId: string; assigneeOwner: string }
@@ -57,9 +60,9 @@ export function canEditReports(session: AdminSession): boolean {
 export function canSee(role: string, section: string): boolean {
   if (ADMIN_GROUPS.includes(role)) return true;
   const team: Record<string, string[]> = {
-    community: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos", "reportes"],
-    creador: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos", "reportes"],
-    fotografo: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos", "reportes", "portafolio"],
+    community: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "materiales", "proyectos", "reportes"],
+    creador: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "materiales", "proyectos", "reportes"],
+    fotografo: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "materiales", "proyectos", "reportes", "portafolio"],
   };
   return team[role]?.includes(section) ?? false;
 }
