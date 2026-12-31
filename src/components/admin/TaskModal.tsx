@@ -151,10 +151,10 @@ export function TaskModal({
               ))}
             </select>
           </Field>
-          <Field label={isEvent ? "Día *" : "Fecha de entrega"}>
+          <Field label={isEvent ? "Día *" : "Fecha de entrega *"}>
             <input
               type="date"
-              required={isEvent}
+              required // sin fecha no aparece en su día del calendario
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
               className={inputClass}

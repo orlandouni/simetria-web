@@ -22,7 +22,7 @@ import {
   labelOf,
   toISODate,
 } from "@/lib/admin/constants";
-import { useSession } from "@/lib/admin/session";
+import { isMyTask, useSession } from "@/lib/admin/session";
 import { Badge, Button, Card, Empty, PageHeader, inputClass } from "@/components/admin/ui";
 import { Deliverables, DeliveryModal, TaskModal } from "@/components/admin/TaskModal";
 
@@ -72,7 +72,7 @@ function Tareas() {
 
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   const clientById = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients]);
-  const isMine = (t: Task) => t.assigneeOwner === session.ownerKey;
+  const isMine = (t: Task) => isMyTask(session, t);
 
   const visible = useMemo(() => {
     if (focusId) return tasks.filter((t) => t.id === focusId);
@@ -92,7 +92,7 @@ function Tareas() {
         return (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999");
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, focusId, view, person, showDone, typeFilter, session.ownerKey]);
+  }, [tasks, focusId, view, person, showDone, typeFilter, session]);
 
   const pendingReview = tasks.filter((t) => t.status === "revision").length;
   const myOpen = tasks.filter((t) => isMine(t) && t.status !== "completada").length;

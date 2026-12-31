@@ -25,7 +25,7 @@ import {
   paymentStatus,
   toISODate,
 } from "@/lib/admin/constants";
-import { useSession } from "@/lib/admin/session";
+import { isMyTask, useSession } from "@/lib/admin/session";
 import { Badge, Card, Empty, PageHeader, Stat } from "@/components/admin/ui";
 
 type Data = {
@@ -91,7 +91,7 @@ export default function AdminHome() {
   const { clients, leads, posts, tasks, payments, tickets, changes } = data;
   const clientName = (id?: string | null) => clients.find((c) => c.id === id)?.name ?? "";
   const myTasks = tasks
-    .filter((t) => t.assigneeOwner === session.ownerKey && t.status !== "completada")
+    .filter((t) => isMyTask(session, t) && t.status !== "completada")
     .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
 
   const upcoming = (

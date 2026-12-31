@@ -15,7 +15,7 @@ import {
   type TeamMember,
 } from "@/lib/admin/client";
 import { TaskDetails, TaskModal } from "@/components/admin/TaskModal";
-import { useSession } from "@/lib/admin/session";
+import { isMyTask, useSession } from "@/lib/admin/session";
 import {
   NETWORKS,
   POST_FORMATS,
@@ -50,6 +50,7 @@ function Calendario() {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [posts, setPosts] = useState<ContentPost[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [undated, setUndated] = useState<Task[]>([]); // tareas abiertas sin fecha
   const [loading, setLoading] = useState(true);
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [view, setView] = useState<"calendario" | "lista">("calendario");
@@ -75,13 +76,15 @@ function Calendario() {
       ),
       listAll((nextToken) =>
         adminClient.models.Task.list({
-          filter: { dueDate: { between: [first, last] }, ...byClient },
+          ...(clientFilter !== "todos" ? { filter: byClient } : {}),
           nextToken,
         })
       ),
     ]);
+    const inMonth = t.filter((x) => x.dueDate && x.dueDate >= first && x.dueDate <= last);
     setPosts(p.sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? ""))));
-    setTasks(t.sort((a, b) => ((a.dueDate ?? "") + (a.startTime ?? "")).localeCompare((b.dueDate ?? "") + (b.startTime ?? ""))));
+    setUndated(t.filter((x) => !x.dueDate && x.status !== "completada"));
+    setTasks(inMonth.sort((a, b) => ((a.dueDate ?? "") + (a.startTime ?? "")).localeCompare((b.dueDate ?? "") + (b.startTime ?? ""))));
     setLoading(false);
   }, [month, clientFilter]);
 
@@ -103,14 +106,13 @@ function Calendario() {
 
   const visiblePosts =
     show === "actividades" ? [] : posts.filter((p) => statusFilter === "todos" || p.status === statusFilter);
-  const visibleTasks =
-    show === "publicaciones"
-      ? []
-      : tasks.filter((t) => {
-          if (person === "yo") return t.assigneeOwner === session.ownerKey;
-          if (person !== "todos") return t.assigneeId === person;
-          return true;
-        });
+  const matchesPerson = (t: Task) => {
+    if (person === "yo") return isMyTask(session, t);
+    if (person !== "todos") return t.assigneeId === person;
+    return true;
+  };
+  const visibleTasks = show === "publicaciones" ? [] : tasks.filter(matchesPerson);
+  const visibleUndated = show === "publicaciones" ? [] : undated.filter(matchesPerson);
 
   function setClient(id: string) {
     router.replace(id === "todos" ? "/admin/contenido" : `/admin/contenido?cliente=${id}`);
@@ -122,7 +124,7 @@ function Calendario() {
   }
 
   function openTask(t: Task) {
-    const mine = t.assigneeOwner === session.ownerKey;
+    const mine = isMyTask(session, t);
     if (session.isAdmin || (mine && t.extra && t.status === "pendiente")) setEditingTask({ task: t });
     else setViewingTask(t);
   }
@@ -277,6 +279,13 @@ function Calendario() {
           </span>
         ))}
       </div>
+
+      {visibleUndated.length > 0 && (
+        <div className="mt-4 rounded-sm border border-ink/10 bg-card p-3">
+          <p className="text-xs text-ink/60">Tareas sin fecha</p>
+          <div className="mt-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-4">{visibleUndated.map(taskChip)}</div>
+        </div>
+      )}
 
       {loading ? (
         <Empty>Cargando calendario...</Empty>

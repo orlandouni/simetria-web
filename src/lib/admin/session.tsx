@@ -29,6 +29,14 @@ export const SessionContext = createContext<AdminSession>({
 
 export const useSession = () => useContext(SessionContext);
 
+/** Si la tarea es de la persona que está usando el panel (por su perfil o por su usuario). */
+export function isMyTask(
+  session: AdminSession,
+  task: { assigneeId: string; assigneeOwner: string }
+): boolean {
+  return task.assigneeOwner === session.ownerKey || (!!session.memberId && task.assigneeId === session.memberId);
+}
+
 /** Qué secciones ve cada rol. */
 export function canSee(role: string, section: string): boolean {
   if (ADMIN_GROUPS.includes(role)) return true;
