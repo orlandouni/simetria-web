@@ -333,6 +333,8 @@ export function DeliveryModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Los links pegados sin "https://" también valen
+    const cleanLink = link.trim() && !/^https?:\/\//i.test(link.trim()) ? `https://${link.trim()}` : link.trim();
     setSaving(true);
     try {
       const paths = (task.deliveryPaths ?? []).filter((p): p is string => !!p);
@@ -346,7 +348,7 @@ export function DeliveryModal({
         id: task.id,
         status: "revision",
         deliveryNote: note.trim() || null,
-        deliveryLink: link.trim() || null,
+        deliveryLink: cleanLink || null,
         deliveryPaths: paths,
       });
       if (errors) throw errors;
@@ -362,7 +364,8 @@ export function DeliveryModal({
   return (
     <Modal title={`Entregar: ${task.title}`} onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
-        <Field label="Nota de entrega">
+        <p className="text-sm text-ink/60">Todo es opcional: puedes entregarla sin nota, link ni archivos.</p>
+        <Field label="Nota de entrega (opcional)">
           <textarea
             rows={3}
             value={note}
@@ -371,10 +374,17 @@ export function DeliveryModal({
             className={inputClass}
           />
         </Field>
-        <Field label="Link (Drive, WeTransfer, Canva...)">
-          <input type="url" value={link} onChange={(e) => setLink(e.target.value)} className={inputClass} />
+        <Field label="Link de Drive, WeTransfer, Canva... (opcional)">
+          <input
+            inputMode="url"
+            pattern="\s*\S+\.\S+\s*"
+            title="Pega un link, por ejemplo drive.google.com/..."
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            className={inputClass}
+          />
         </Field>
-        <Field label="Subir archivos (fotos, artes, videos cortos)">
+        <Field label="Fotos, artes o videos cortos (opcional)">
           <input
             type="file"
             multiple
