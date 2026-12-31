@@ -3,18 +3,21 @@ import { sendEmail } from "../functions/send-email/resource";
 import { portal } from "../functions/portal/resource";
 import { socialMetrics } from "../functions/social-metrics/resource";
 import { notifyTask } from "../functions/notify-task/resource";
+import { taskReminder } from "../functions/task-reminder/resource";
 
 /**
  * Modelos de datos de Simetría.
  *
  * Seguridad por grupos de Cognito:
- *  - admin: todo.
+ *  - admin y desarrollador: todo.
  *  - community (community manager): calendario, reportes y ver clientes.
  *  - disenador, creador (creador de contenido), fotografo: calendario y ver clientes.
- * El dinero (cobros, cotizaciones, mensualidades) y los leads son solo de admin.
+ * El dinero (cobros, cotizaciones, mensualidades) y los leads son solo de admin y desarrollador.
  * El público (api key) solo puede leer el portafolio y enviar mensajes de contacto.
  */
-// Grupos del equipo (además de "admin")
+// Grupos con acceso total
+const ADMINS = ["admin", "desarrollador"];
+// Grupos del equipo (además de los de acceso total)
 const TEAM = ["community", "disenador", "creador", "fotografo"];
 
 const schema = a
@@ -28,7 +31,7 @@ const schema = a
     })
     .authorization((allow) => [
       allow.publicApiKey().to(["read"]),
-      allow.group("admin"),
+      allow.groups(ADMINS),
     ]),
 
   // Cada mensaje del formulario de contacto es un lead del embudo de ventas.
@@ -50,7 +53,7 @@ const schema = a
     })
     .authorization((allow) => [
       allow.publicApiKey().to(["create"]),
-      allow.group("admin"),
+      allow.groups(ADMINS),
     ]),
 
   // ---------- Operación de la agencia ----------
@@ -67,9 +70,9 @@ const schema = a
       website: a.string(),
       services: a.string().array(), // redes, fotoshoot, web
       plan: a.string(), // ej. "Plan Crecimiento: 12 posts + 8 historias"
-      monthlyFee: a.float().authorization((allow) => [allow.group("admin")]),
-      billingDay: a.integer().authorization((allow) => [allow.group("admin")]), // día del mes en que se cobra
-      contractEndDate: a.date().authorization((allow) => [allow.group("admin")]), // fecha de renovación
+      monthlyFee: a.float().authorization((allow) => [allow.groups(ADMINS)]),
+      billingDay: a.integer().authorization((allow) => [allow.groups(ADMINS)]), // día del mes en que se cobra
+      contractEndDate: a.date().authorization((allow) => [allow.groups(ADMINS)]), // fecha de renovación
       postsPerMonth: a.integer(),
       startDate: a.date(),
       status: a.string(), // activo | pausado | terminado
@@ -79,7 +82,7 @@ const schema = a
       payments: a.hasMany("Payment", "clientId"),
     })
     .authorization((allow) => [
-      allow.group("admin"),
+      allow.groups(ADMINS),
       allow.groups(TEAM).to(["read"]),
     ]),
 
@@ -101,7 +104,7 @@ const schema = a
       clientComment: a.string(), // comentario del cliente al pedir cambios
       clientApprovalAt: a.datetime(),
     })
-    .authorization((allow) => [allow.groups(["admin", ...TEAM])]),
+    .authorization((allow) => [allow.groups([...ADMINS, ...TEAM])]),
 
   NetworkMetrics: a.customType({
     network: a.string().required(),
@@ -124,7 +127,7 @@ const schema = a
       highlights: a.string(), // lo mejor del mes
       recommendations: a.string(), // siguientes pasos
     })
-    .authorization((allow) => [allow.groups(["admin", "community"])]),
+    .authorization((allow) => [allow.groups([...ADMINS, "community"])]),
 
   // ---------- Equipo ----------
   // Perfil de cada persona del equipo. Lo crea la propia persona la primera
@@ -134,14 +137,14 @@ const schema = a
     .model({
       name: a.string().required(),
       email: a.string().required(),
-      role: a.string().required(), // admin | community | disenador | creador | fotografo
+      role: a.string().required(), // admin | desarrollador | community | disenador | creador | fotografo
       phone: a.string(),
       active: a.boolean(),
       owner: a.string(), // lo llena Amplify con el usuario que creó el perfil
     })
     .authorization((allow) => [
       allow.owner().to(["create", "read", "update"]),
-      allow.group("admin"),
+      allow.groups(ADMINS),
       allow.groups(TEAM).to(["read"]),
     ]),
 
@@ -169,9 +172,11 @@ const schema = a
       deliveryPaths: a.string().array(), // archivos subidos a S3 (contenido/entregas/...)
       completedAt: a.datetime(),
       extra: a.boolean(), // la creó la propia persona (trabajo extra)
+      createdById: a.id(), // TeamMember que dejó la tarea (se le confirma al terminarla)
+      reminderFor: a.string(), // fecha y hora de la que ya se mandó recordatorio
     })
     .authorization((allow) => [
-      allow.group("admin"),
+      allow.groups(ADMINS),
       // La persona puede crearse tareas extra, pero solo asignadas a sí misma
       allow.ownerDefinedIn("assigneeOwner").to(["create", "read", "update"]),
       allow.groups(TEAM).to(["read"]),
@@ -190,10 +195,10 @@ const schema = a
       startDate: a.date(),
       dueDate: a.date(),
       progress: a.integer(), // 0 a 100
-      budget: a.float().authorization((allow) => [allow.group("admin")]),
+      budget: a.float().authorization((allow) => [allow.groups(ADMINS)]),
       visibleToClient: a.boolean(), // se muestra en el portal del cliente
     })
-    .authorization((allow) => [allow.group("admin"), allow.groups(TEAM).to(["read"])]),
+    .authorization((allow) => [allow.groups(ADMINS), allow.groups(TEAM).to(["read"])]),
 
   TicketComment: a.customType({
     author: a.string().required(),
@@ -216,7 +221,7 @@ const schema = a
       comments: a.ref("TicketComment").array(),
       resolvedAt: a.datetime(),
     })
-    .authorization((allow) => [allow.group("admin"), allow.groups(TEAM).to(["read", "update"])]),
+    .authorization((allow) => [allow.groups(ADMINS), allow.groups(TEAM).to(["read", "update"])]),
 
   // ---------- Entrega de fotoshoots ----------
   // Cada foto vive en S3 bajo galerias/{clientId}/{galleryId}/. "path" es el
@@ -247,7 +252,7 @@ const schema = a
       publishedAt: a.datetime(),
     })
     .authorization((allow) => [
-      allow.group("admin"),
+      allow.groups(ADMINS),
       allow.group("fotografo").to(["create", "read", "update"]),
       allow.groups(["community", "disenador", "creador"]).to(["read"]),
     ]),
@@ -265,14 +270,14 @@ const schema = a
       lastSyncAt: a.datetime(),
       lastError: a.string(),
     })
-    .authorization((allow) => [allow.group("admin"), allow.group("community").to(["read"])]),
+    .authorization((allow) => [allow.groups(ADMINS), allow.group("community").to(["read"])]),
 
   // Trae las métricas del mes de las cuentas conectadas de un cliente.
   socialSync: a
     .mutation()
     .arguments({ clientId: a.string().required(), month: a.string().required() })
     .returns(a.json())
-    .authorization((allow) => [allow.groups(["admin", "community"])])
+    .authorization((allow) => [allow.groups([...ADMINS, "community"])])
     .handler(a.handler.function(socialMetrics)),
 
   // Estado de la integración y utilidades de conexión (solo admin):
@@ -281,7 +286,7 @@ const schema = a
     .mutation()
     .arguments({ action: a.string().required(), clientId: a.string(), redirectUri: a.string() })
     .returns(a.json())
-    .authorization((allow) => [allow.group("admin")])
+    .authorization((allow) => [allow.groups(ADMINS)])
     .handler(a.handler.function(socialMetrics)),
 
   // ---------- Dinero (solo admin) ----------
@@ -303,7 +308,7 @@ const schema = a
       receiptNote: a.string(),
       receiptAt: a.datetime(),
     })
-    .authorization((allow) => [allow.group("admin")]),
+    .authorization((allow) => [allow.groups(ADMINS)]),
 
   ServicePackage: a
     .model({
@@ -320,7 +325,7 @@ const schema = a
       featured: a.boolean(), // resaltado como "el más pedido" en el sitio
     })
     // El sitio público lee el catálogo (y filtra los que tienen showOnWeb).
-    .authorization((allow) => [allow.publicApiKey().to(["read"]), allow.group("admin")]),
+    .authorization((allow) => [allow.publicApiKey().to(["read"]), allow.groups(ADMINS)]),
 
   QuoteItem: a.customType({
     description: a.string().required(),
@@ -346,7 +351,7 @@ const schema = a
       notes: a.string(),
       status: a.string().required(), // borrador | enviada | aceptada | rechazada
     })
-    .authorization((allow) => [allow.group("admin")]),
+    .authorization((allow) => [allow.groups(ADMINS)]),
 
   // ---------- Portal del cliente ----------
   // Los clientes (grupo "cliente") no leen las tablas directamente: todo pasa
@@ -361,7 +366,7 @@ const schema = a
       users: a.string().array(),
       enabled: a.boolean(),
     })
-    .authorization((allow) => [allow.group("admin")]),
+    .authorization((allow) => [allow.groups(ADMINS)]),
 
   portalData: a
     .query()
@@ -400,7 +405,7 @@ const schema = a
       body: a.string().required(),
     })
     .returns(a.boolean())
-    .authorization((allow) => [allow.group("admin")])
+    .authorization((allow) => [allow.groups(ADMINS)])
     .handler(a.handler.function(sendEmail)),
   })
   // Las funciones del portal y de métricas pueden leer y escribir los datos (ellas aplican los permisos)
@@ -408,6 +413,7 @@ const schema = a
     allow.resource(portal),
     allow.resource(socialMetrics),
     allow.resource(notifyTask).to(["query"]),
+    allow.resource(taskReminder).to(["query", "mutate"]),
   ]);
 
 export type Schema = ClientSchema<typeof schema>;

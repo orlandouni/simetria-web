@@ -11,6 +11,7 @@ import { sendEmail } from "./functions/send-email/resource";
 import { portal } from "./functions/portal/resource";
 import { socialMetrics } from "./functions/social-metrics/resource";
 import { notifyTask } from "./functions/notify-task/resource";
+import { taskReminder } from "./functions/task-reminder/resource";
 
 const backend = defineBackend({
   auth,
@@ -21,6 +22,7 @@ const backend = defineBackend({
   portal,
   socialMetrics,
   notifyTask,
+  taskReminder,
 });
 
 // Desactivar el registro público: solo un administrador puede crear usuarios
@@ -90,9 +92,15 @@ backend.notifyContact.resources.lambda.addEventSource(
   })
 );
 
-// Aviso por correo cuando a alguien del equipo le asignan una tarea
+// Correos de tareas: aviso al asignarla, recordatorio 24 horas antes y
+// confirmación a quien la dejó cuando se termina
 backend.notifyTask.resources.lambda.role?.attachInlinePolicy(
   new Policy(backend.notifyTask.resources.lambda, "SesSendPolicy", {
+    statements: [new PolicyStatement({ actions: ["ses:SendEmail", "ses:SendRawEmail"], resources: ["*"] })],
+  })
+);
+backend.taskReminder.resources.lambda.role?.attachInlinePolicy(
+  new Policy(backend.taskReminder.resources.lambda, "SesSendPolicy", {
     statements: [new PolicyStatement({ actions: ["ses:SendEmail", "ses:SendRawEmail"], resources: ["*"] })],
   })
 );

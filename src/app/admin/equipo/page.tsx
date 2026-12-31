@@ -40,7 +40,8 @@ export default function EquipoPage() {
           </li>
           <li>
             Agrégalo a su grupo: <b>community</b> (community manager), <b>disenador</b> (diseñadora),{" "}
-            <b>creador</b> (creador de contenido), <b>fotografo</b> o <b>admin</b>.
+            <b>creador</b> (creador de contenido), <b>fotografo</b>, <b>admin</b> o{" "}
+            <b>desarrollador</b> (estos dos con acceso total).
           </li>
           <li>
             Pásale el link <b>simetria-agencia.com/admin</b>. La primera vez cambia su contraseña y llena su

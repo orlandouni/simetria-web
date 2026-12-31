@@ -64,7 +64,12 @@ export function TaskModal({
     try {
       const res = task
         ? await adminClient.models.Task.update({ id: task.id, ...payload })
-        : await adminClient.models.Task.create({ ...payload, status: "pendiente", extra: !session.isAdmin });
+        : await adminClient.models.Task.create({
+            ...payload,
+            status: "pendiente",
+            extra: !session.isAdmin,
+            createdById: session.memberId || null,
+          });
       if (res.errors) throw res.errors;
       onSaved();
     } catch (err) {

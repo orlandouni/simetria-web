@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import {
   adminClient,
@@ -28,7 +29,18 @@ import { Deliverables, DeliveryModal, TaskModal } from "@/components/admin/TaskM
 type View = "mias" | "revisar" | "todas";
 
 export default function TareasPage() {
+  return (
+    <Suspense>
+      <Tareas />
+    </Suspense>
+  );
+}
+
+function Tareas() {
   const session = useSession();
+  const router = useRouter();
+  // Los correos abren una sola tarea: /admin/tareas?tarea=<id>
+  const focusId = useSearchParams().get("tarea");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
@@ -63,6 +75,7 @@ export default function TareasPage() {
   const isMine = (t: Task) => t.assigneeOwner === session.ownerKey;
 
   const visible = useMemo(() => {
+    if (focusId) return tasks.filter((t) => t.id === focusId);
     return tasks
       .filter((t) => {
         if (view === "mias" && !isMine(t)) return false;
@@ -79,7 +92,7 @@ export default function TareasPage() {
         return (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999");
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, view, person, showDone, typeFilter, session.ownerKey]);
+  }, [tasks, focusId, view, person, showDone, typeFilter, session.ownerKey]);
 
   const pendingReview = tasks.filter((t) => t.status === "revision").length;
   const myOpen = tasks.filter((t) => isMine(t) && t.status !== "completada").length;
@@ -114,53 +127,67 @@ export default function TareasPage() {
         }
       />
 
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        <div className="flex rounded-full border border-ink/15 p-0.5">
-          {(
-            [
-              ["mias", "Mis tareas"],
-              ...(session.isAdmin ? [["revisar", `Por revisar (${pendingReview})`]] : []),
-              ["todas", "Todo el equipo"],
-            ] as [View, string][]
-          ).map(([v, label]) => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              className={`rounded-full px-3 py-1 text-xs ${view === v ? "bg-ink text-paper" : "text-ink/60"}`}
-            >
-              {label}
-            </button>
-          ))}
+      {focusId ? (
+        <div className="mt-6">
+          <Button variant="ghost" onClick={() => router.replace("/admin/tareas")}>
+            Ver todas las tareas
+          </Button>
         </div>
-        {view === "todas" && (
-          <select value={person} onChange={(e) => setPerson(e.target.value)} className={`${inputClass} mt-0 w-auto`}>
-            <option value="todos">Todas las personas</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
+      ) : (
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <div className="flex rounded-full border border-ink/15 p-0.5">
+            {(
+              [
+                ["mias", "Mis tareas"],
+                ...(session.isAdmin ? [["revisar", `Por revisar (${pendingReview})`]] : []),
+                ["todas", "Todo el equipo"],
+              ] as [View, string][]
+            ).map(([v, label]) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={`rounded-full px-3 py-1 text-xs ${view === v ? "bg-ink text-paper" : "text-ink/60"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {view === "todas" && (
+            <select value={person} onChange={(e) => setPerson(e.target.value)} className={`${inputClass} mt-0 w-auto`}>
+              <option value="todos">Todas las personas</option>
+              {members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={`${inputClass} mt-0 w-auto`}>
+            <option value="todos">Todos los tipos</option>
+            {TASK_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
               </option>
             ))}
           </select>
-        )}
-        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={`${inputClass} mt-0 w-auto`}>
-          <option value="todos">Todos los tipos</option>
-          {TASK_TYPES.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-2 text-xs text-ink/60">
-          <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
-          Mostrar completadas
-        </label>
-      </div>
+          <label className="flex items-center gap-2 text-xs text-ink/60">
+            <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
+            Mostrar completadas
+          </label>
+        </div>
+      )}
 
       <div className="mt-4 space-y-3">
         {loading ? (
           <Empty>Cargando tareas...</Empty>
         ) : visible.length === 0 ? (
-          <Empty>{view === "revisar" ? "Nada por revisar." : "No hay tareas aquí."}</Empty>
+          <Empty>
+            {focusId
+              ? "Esta tarea ya no existe."
+              : view === "revisar"
+                ? "Nada por revisar."
+                : "No hay tareas aquí."}
+          </Empty>
         ) : (
           visible.map((t) => {
             const member = memberById.get(t.assigneeId);
@@ -169,7 +196,7 @@ export default function TareasPage() {
             const mine = isMine(t);
             const canEdit = session.isAdmin || (mine && t.extra && t.status === "pendiente");
             return (
-              <Card key={t.id} className={t.status === "completada" ? "opacity-60" : ""}>
+              <Card key={t.id} className={t.status === "completada" && !focusId ? "opacity-60" : ""}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">

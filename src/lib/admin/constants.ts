@@ -88,11 +88,14 @@ export const LEAD_SOURCES: Option[] = [
 // ---------- Equipo ----------
 export const ROLES: Option[] = [
   { value: "admin", label: "Administrador", color: "bg-ink text-paper border-ink" },
+  { value: "desarrollador", label: "Desarrollador", color: "bg-violet-50 text-violet-700 border-violet-300" },
   { value: "community", label: "Community manager", color: "bg-azul/10 text-azul border-azul/30" },
   { value: "disenador", label: "Diseñadora", color: "bg-pink-50 text-pink-700 border-pink-300" },
   { value: "creador", label: "Creador de contenido", color: "bg-amber-50 text-amber-700 border-amber-300" },
   { value: "fotografo", label: "Fotógrafo", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
 ];
+/** Grupos con acceso total. Si alguien está en los dos, se muestra el primero. */
+export const ADMIN_GROUPS = ["desarrollador", "admin"];
 export const TEAM_GROUPS = ROLES.map((r) => r.value);
 
 // ---------- Cobros ----------

@@ -24,8 +24,9 @@ import {
 } from "lucide-react";
 import "@/lib/amplifyClient";
 import { adminClient, errorMessage, listAll } from "@/lib/admin/client";
-import { ROLES, TEAM_GROUPS, labelOf } from "@/lib/admin/constants";
+import { ADMIN_GROUPS, ROLES, TEAM_GROUPS, labelOf } from "@/lib/admin/constants";
 import { SessionContext, canSee, type AdminSession } from "@/lib/admin/session";
+import { rememberPath } from "@/lib/admin/nextPath";
 import { Button, Field, inputClass } from "@/components/admin/ui";
 
 const nav = [
@@ -76,9 +77,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         const [auth, attrs] = await Promise.all([fetchAuthSession(), fetchUserAttributes()]);
         const groups =
           (auth.tokens?.accessToken.payload["cognito:groups"] as string[] | undefined) ?? [];
-        const role = groups.includes("admin")
-          ? "admin"
-          : TEAM_GROUPS.find((g) => groups.includes(g)) ?? "";
+        const adminRole = ADMIN_GROUPS.find((g) => groups.includes(g));
+        const role = adminRole ?? TEAM_GROUPS.find((g) => groups.includes(g)) ?? "";
         const email = (attrs.email ?? user.signInDetails?.loginId ?? user.username).toLowerCase();
         const ownerKey = `${user.userId}::${user.username}`;
         const base: AdminSession = {
@@ -88,7 +88,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           memberName: "",
           groups,
           role,
-          isAdmin: role === "admin",
+          isAdmin: Boolean(adminRole),
         };
         if (cancelled) return;
         if (!role && groups.includes("cliente")) {
@@ -106,7 +106,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         let me = members.find((m) => m.owner === ownerKey);
         if (!me) {
           me = members.find((m) => m.email?.toLowerCase() === email);
-          if (me && role === "admin") {
+          if (me && adminRole) {
             // Liga el perfil a esta cuenta para que las tareas le lleguen.
             await adminClient.models.TeamMember.update({ id: me.id, owner: ownerKey }).catch(() => null);
           }
@@ -120,7 +120,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           setState("profile");
         }
       } catch {
-        if (!cancelled) router.replace("/admin/login");
+        if (!cancelled) {
+          rememberPath(); // para volver aquí después de entrar (ej. desde un correo)
+          router.replace("/admin/login");
+        }
       }
     })();
     return () => {
@@ -152,7 +155,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <h1 className="font-display text-2xl font-bold text-ink">Sin acceso</h1>
           <p className="mt-3 text-sm text-ink/60">
             Tu usuario ({session.email}) no pertenece a ningún grupo del panel. Pide a un
-            administrador que te agregue en Cognito a uno de estos grupos: admin, community,
+            administrador que te agregue en Cognito a uno de estos grupos: admin, desarrollador, community,
             disenador, creador o fotografo. Luego cierra sesión y vuelve a entrar.
           </p>
           <button

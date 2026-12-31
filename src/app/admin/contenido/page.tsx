@@ -479,6 +479,7 @@ function PostModal({
 }) {
   const [assignTo, setAssignTo] = useState("");
   const [taskDue, setTaskDue] = useState("");
+  const session = useSession();
   const [clientId, setClientId] = useState(post?.clientId ?? defaultClientId);
   const [date, setDate] = useState(post?.date ?? defaultDate);
   const [time, setTime] = useState(post?.time ?? "");
@@ -551,6 +552,7 @@ function PostModal({
           priority: "normal",
           status: "pendiente",
           extra: false,
+          createdById: session.memberId || null,
         });
         if (t.errors) throw t.errors;
       }

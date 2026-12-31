@@ -4,6 +4,7 @@ import { defineAuth } from "@aws-amplify/backend";
  * Autenticación del panel de administración.
  * Grupos:
  *  - admin: acceso total.
+ *  - desarrollador: acceso total, igual que admin.
  *  - community: community manager (calendario, reportes, clientes en lectura).
  *  - disenador: diseñadora (calendario, clientes en lectura).
  *  - creador: creador de contenido (calendario, clientes en lectura).
@@ -15,7 +16,13 @@ import { defineAuth } from "@aws-amplify/backend";
  */
 export const auth = defineAuth({
   loginWith: {
-    email: true,
+    email: {
+      // Correo con el código para recuperar la contraseña
+      verificationEmailStyle: "CODE",
+      verificationEmailSubject: "Tu código de Simetría",
+      verificationEmailBody: (createCode) =>
+        `Tu código para cambiar la contraseña de Simetría es ${createCode()}. Si no lo pediste, ignora este correo.`,
+    },
   },
-  groups: ["admin", "community", "disenador", "creador", "fotografo", "cliente"],
+  groups: ["admin", "desarrollador", "community", "disenador", "creador", "fotografo", "cliente"],
 });

@@ -1,6 +1,6 @@
 import { defineFunction } from "@aws-amplify/backend";
 
-/** Manda un correo a la persona del equipo cuando le asignan una tarea. */
+/** Avisa por correo de las tareas nuevas y confirma a quien las dejó cuando se terminan. */
 export const notifyTask = defineFunction({
   name: "notify-task",
   entry: "./handler.ts",
