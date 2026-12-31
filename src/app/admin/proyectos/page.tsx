@@ -591,6 +591,11 @@ function TicketModal({
 
   const clientProjects = projects.filter((p) => p.clientId === clientId);
   const canEditMain = session.isAdmin || !ticket;
+  // Diseño puede tomar el ticket, pero no pasárselo a otra persona
+  const assignable =
+    session.role === "disenador"
+      ? members.filter((m) => m.id === session.memberId || m.id === ticket?.assigneeId)
+      : members;
 
   return (
     <Modal wide title={ticket ? ticket.title : "Nuevo ticket"} onClose={onClose}>
@@ -672,7 +677,7 @@ function TicketModal({
           <Field label="Responsable">
             <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className={inputClass}>
               <option value="">Sin asignar</option>
-              {members.map((m) => (
+              {assignable.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
                 </option>

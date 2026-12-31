@@ -6,9 +6,9 @@ import { defineAuth } from "@aws-amplify/backend";
  *  - admin: acceso total.
  *  - desarrollador: acceso total, igual que admin.
  *  - community: community manager (calendario, reportes, clientes en lectura).
- *  - disenador: diseñadora (calendario, clientes en lectura).
+ *  - disenador: diseñadora, acceso total menos asignarle tareas a otra persona.
  *  - creador: creador de contenido (calendario, clientes en lectura).
- *  - fotografo: fotógrafo (calendario, clientes en lectura).
+ *  - fotografo: fotógrafo (calendario, fotoshoots, portafolio web, clientes en lectura).
  *  - cliente: clientes de la agencia; solo entran a /portal.
  * El registro público está desactivado en backend.ts: los usuarios se crean
  * desde la consola de Cognito y se agregan a su grupo.

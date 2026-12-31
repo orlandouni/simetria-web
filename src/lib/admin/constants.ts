@@ -94,8 +94,10 @@ export const ROLES: Option[] = [
   { value: "creador", label: "Creador de contenido", color: "bg-amber-50 text-amber-700 border-amber-300" },
   { value: "fotografo", label: "Fotógrafo", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
 ];
-/** Grupos con acceso total. Si alguien está en los dos, se muestra el primero. */
-export const ADMIN_GROUPS = ["desarrollador", "admin"];
+/** Grupos con acceso total. Si alguien está en varios, se muestra el primero. */
+export const ADMIN_GROUPS = ["desarrollador", "admin", "disenador"];
+/** De los anteriores, los que pueden asignarle tareas a otra persona. */
+export const ASSIGN_GROUPS = ["desarrollador", "admin"];
 export const TEAM_GROUPS = ROLES.map((r) => r.value);
 
 // ---------- Cobros ----------

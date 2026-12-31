@@ -39,7 +39,7 @@ export default function EquipoPage() {
             una contraseña temporal.
           </li>
           <li>
-            Agrégalo a su grupo: <b>community</b> (community manager), <b>disenador</b> (diseñadora),{" "}
+            Agrégalo a su grupo: <b>community</b> (community manager), <b>disenador</b> (diseñadora, acceso total menos asignar tareas a otros),{" "}
             <b>creador</b> (creador de contenido), <b>fotografo</b>, <b>admin</b> o{" "}
             <b>desarrollador</b> (estos dos con acceso total).
           </li>

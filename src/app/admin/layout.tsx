@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import "@/lib/amplifyClient";
 import { adminClient, errorMessage, listAll } from "@/lib/admin/client";
-import { ADMIN_GROUPS, ROLES, TEAM_GROUPS, labelOf } from "@/lib/admin/constants";
+import { ADMIN_GROUPS, ASSIGN_GROUPS, ROLES, TEAM_GROUPS, labelOf } from "@/lib/admin/constants";
 import { SessionContext, canSee, type AdminSession } from "@/lib/admin/session";
 import { rememberPath } from "@/lib/admin/nextPath";
 import { Button, Field, inputClass } from "@/components/admin/ui";
@@ -65,6 +65,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     groups: [],
     role: "",
     isAdmin: false,
+    canAssign: false,
   });
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -89,6 +90,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           groups,
           role,
           isAdmin: Boolean(adminRole),
+          canAssign: ASSIGN_GROUPS.some((g) => groups.includes(g)),
         };
         if (cancelled) return;
         if (!role && groups.includes("cliente")) {

@@ -55,7 +55,7 @@ function Calendario() {
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [view, setView] = useState<"calendario" | "lista">("calendario");
   const [show, setShow] = useState<"todo" | "publicaciones" | "actividades">("todo");
-  const [person, setPerson] = useState(session.isAdmin ? "todos" : "yo");
+  const [person, setPerson] = useState(session.canAssign ? "todos" : "yo");
   const [statusFilter, setStatusFilter] = useState("todos");
   const [editing, setEditing] = useState<{ post?: ContentPost; date?: string } | null>(null);
   const [editingTask, setEditingTask] = useState<{ task?: Task; date?: string } | null>(null);
@@ -188,7 +188,7 @@ function Calendario() {
           <>
             <Button variant="ghost" onClick={() => setEditingTask({ date: today })}>
               <span className="flex items-center gap-1">
-                <Plus size={14} /> {session.isAdmin ? "Actividad" : "Actividad extra"}
+                <Plus size={14} /> {session.canAssign ? "Actividad" : "Actividad extra"}
               </span>
             </Button>
             <Button onClick={() => setEditing({ date: today })}>
@@ -433,7 +433,7 @@ function Calendario() {
           defaultDate={editing.date ?? today}
           defaultClientId={clientFilter !== "todos" ? clientFilter : clients[0]?.id ?? ""}
           clients={clients}
-          members={session.isAdmin ? members : []}
+          members={session.canAssign ? members : []}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);

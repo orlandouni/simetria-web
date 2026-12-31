@@ -11,10 +11,12 @@ export type AdminSession = {
   memberId: string;
   memberName: string;
   groups: string[];
-  /** Rol principal: desarrollador o admin si lo tiene, si no el primer grupo del equipo. */
+  /** Rol principal: uno de acceso total si lo tiene, si no el primer grupo del equipo. */
   role: string;
-  /** Acceso total: grupo admin o desarrollador. */
+  /** Acceso total: grupo admin, desarrollador o disenador. */
   isAdmin: boolean;
+  /** Puede asignarle tareas a otra persona: grupo admin o desarrollador. */
+  canAssign: boolean;
 };
 
 export const SessionContext = createContext<AdminSession>({
@@ -25,6 +27,7 @@ export const SessionContext = createContext<AdminSession>({
   groups: [],
   role: "",
   isAdmin: false,
+  canAssign: false,
 });
 
 export const useSession = () => useContext(SessionContext);
@@ -42,9 +45,8 @@ export function canSee(role: string, section: string): boolean {
   if (ADMIN_GROUPS.includes(role)) return true;
   const team: Record<string, string[]> = {
     community: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos", "reportes"],
-    disenador: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos"],
     creador: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos"],
-    fotografo: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos"],
+    fotografo: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos", "portafolio"],
   };
   return team[role]?.includes(section) ?? false;
 }

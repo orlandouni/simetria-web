@@ -28,7 +28,7 @@ export function TaskModal({
   const [title, setTitle] = useState(task?.title ?? "");
   const [type, setType] = useState(task?.type ?? defaults?.type ?? "contenido");
   const [description, setDescription] = useState(task?.description ?? "");
-  const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? (session.isAdmin ? "" : session.memberId));
+  const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? (session.canAssign ? "" : session.memberId));
   const [clientId, setClientId] = useState(task?.clientId ?? defaults?.clientId ?? "");
   const [dueDate, setDueDate] = useState(task?.dueDate ?? defaults?.dueDate ?? "");
   const [startTime, setStartTime] = useState(task?.startTime ?? "");
@@ -42,8 +42,13 @@ export function TaskModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const member = members.find((m) => m.id === assigneeId);
-    const assigneeOwner = session.isAdmin ? member?.owner : session.ownerKey;
-    if (!assigneeOwner) {
+    const assigneeOwner = session.canAssign ? member?.owner : session.ownerKey;
+    // Sin permiso de asignar, al editar no se manda el responsable (se queda el que tenía)
+    const assignee =
+      session.canAssign || !task
+        ? { assigneeId: session.canAssign ? assigneeId : session.memberId, assigneeOwner: assigneeOwner ?? "" }
+        : null;
+    if (assignee && !assignee.assigneeOwner) {
       alert("Esa persona todavía no completa su perfil en el panel.");
       return;
     }
@@ -52,8 +57,6 @@ export function TaskModal({
       title: title.trim(),
       type,
       description: description.trim() || null,
-      assigneeId: session.isAdmin ? assigneeId : session.memberId,
-      assigneeOwner,
       clientId: clientId || null,
       dueDate: dueDate || null,
       startTime: startTime || null,
@@ -63,11 +66,12 @@ export function TaskModal({
     };
     try {
       const res = task
-        ? await adminClient.models.Task.update({ id: task.id, ...payload })
+        ? await adminClient.models.Task.update({ id: task.id, ...payload, ...assignee })
         : await adminClient.models.Task.create({
             ...payload,
+            ...assignee!,
             status: "pendiente",
-            extra: !session.isAdmin,
+            extra: !session.canAssign,
             createdById: session.memberId || null,
           });
       if (res.errors) throw res.errors;
@@ -87,8 +91,8 @@ export function TaskModal({
   }
 
   return (
-    <Modal wide title={task ? "Editar actividad" : session.isAdmin ? "Nueva actividad" : "Actividad extra"} onClose={onClose}>
-      {!session.isAdmin && !task && (
+    <Modal wide title={task ? "Editar actividad" : session.canAssign ? "Nueva actividad" : "Actividad extra"} onClose={onClose}>
+      {!session.canAssign && !task && (
         <p className="mb-4 text-sm text-ink/60">
           Registra algo extra que hiciste o vas a hacer. Quedará a tu nombre y pasará por revisión.
         </p>
@@ -127,7 +131,7 @@ export function TaskModal({
           <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          {session.isAdmin && (
+          {session.canAssign && (
             <Field label="Responsable *">
               <select required value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className={inputClass}>
                 <option value="" disabled>

@@ -45,7 +45,7 @@ function Tareas() {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<View>(session.isAdmin ? "todas" : "mias");
+  const [view, setView] = useState<View>(session.canAssign ? "todas" : "mias");
   const [person, setPerson] = useState("todos");
   const [showDone, setShowDone] = useState(false);
   const [editing, setEditing] = useState<Task | "new" | null>(null);
@@ -121,7 +121,7 @@ function Tareas() {
         actions={
           <Button onClick={() => setEditing("new")}>
             <span className="flex items-center gap-1">
-              <Plus size={14} /> {session.isAdmin ? "Nueva tarea" : "Agregar tarea extra"}
+              <Plus size={14} /> {session.canAssign ? "Nueva tarea" : "Agregar tarea extra"}
             </span>
           </Button>
         }

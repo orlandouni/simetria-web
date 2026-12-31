@@ -212,6 +212,7 @@ export default function AdminHome() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        {!session.canAssign && myTasksCard}
         <Card>
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold">Cobros atrasados</h2>
@@ -357,7 +358,7 @@ export default function AdminHome() {
           })()}
         </Card>
 
-        {myTasks.length > 0 && myTasksCard}
+        {session.canAssign && myTasks.length > 0 && myTasksCard}
       </div>
     </>
   );

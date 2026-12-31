@@ -10,15 +10,19 @@ import { taskReminder } from "../functions/task-reminder/resource";
  *
  * Seguridad por grupos de Cognito:
  *  - admin y desarrollador: todo.
+ *  - disenador: todo, menos asignarle tareas a otra persona (solo a sí misma).
  *  - community (community manager): calendario, reportes y ver clientes.
- *  - disenador, creador (creador de contenido), fotografo: calendario y ver clientes.
- * El dinero (cobros, cotizaciones, mensualidades) y los leads son solo de admin y desarrollador.
+ *  - creador (creador de contenido), fotografo: calendario y ver clientes.
+ *  - fotografo además maneja los fotoshoots y el portafolio del sitio.
+ * El dinero (cobros, cotizaciones, mensualidades) y los leads son solo de admin, desarrollador y disenador.
  * El público (api key) solo puede leer el portafolio y enviar mensajes de contacto.
  */
 // Grupos con acceso total
-const ADMINS = ["admin", "desarrollador"];
+const ADMINS = ["admin", "desarrollador", "disenador"];
+// De los anteriores, los que pueden asignarle tareas a cualquier persona
+const ASSIGNERS = ["admin", "desarrollador"];
 // Grupos del equipo (además de los de acceso total)
-const TEAM = ["community", "disenador", "creador", "fotografo"];
+const TEAM = ["community", "creador", "fotografo"];
 
 const schema = a
   .schema({
@@ -31,7 +35,7 @@ const schema = a
     })
     .authorization((allow) => [
       allow.publicApiKey().to(["read"]),
-      allow.groups(ADMINS),
+      allow.groups([...ADMINS, "fotografo"]),
     ]),
 
   // Cada mensaje del formulario de contacto es un lead del embudo de ventas.
@@ -148,17 +152,35 @@ const schema = a
       allow.groups(TEAM).to(["read"]),
     ]),
 
-  // Tareas asignadas a una persona. Solo esa persona (y admin) puede cambiarlas:
-  // la persona la avanza hasta "revision" y admin la aprueba o la regresa.
+  // Tareas asignadas a una persona. Solo esa persona (y los de acceso total) puede
+  // cambiarlas: la persona la avanza hasta "revision" y ellos la aprueban o la regresan.
   // Cada quien también puede crearse tareas "extra" para sí mismo.
+  // Solo ASSIGNERS decide de quién es una tarea: los campos assigneeId y
+  // assigneeOwner tienen sus propias reglas para que nadie más pueda pasársela a otro.
   Task: a
     .model({
       title: a.string().required(),
       description: a.string(),
       clientId: a.id(),
       postId: a.id(), // publicación del calendario relacionada (opcional)
-      assigneeId: a.id().required(), // TeamMember
-      assigneeOwner: a.string().required(), // owner del TeamMember (para permisos)
+      assigneeId: a
+        .id()
+        .required() // TeamMember
+        .authorization((allow) => [
+          allow.groups(ASSIGNERS),
+          allow.ownerDefinedIn("assigneeOwner").to(["create", "read"]),
+          allow.group("disenador").to(["read", "delete"]),
+          allow.groups(TEAM).to(["read"]),
+        ]),
+      assigneeOwner: a
+        .string()
+        .required() // owner del TeamMember (para permisos)
+        .authorization((allow) => [
+          allow.groups(ASSIGNERS),
+          allow.ownerDefinedIn("assigneeOwner").to(["create", "read"]),
+          allow.group("disenador").to(["read", "delete"]),
+          allow.groups(TEAM).to(["read"]),
+        ]),
       type: a.string(), // publicacion | fotoshoot | contenido | web | diseno | reunion | otro
       dueDate: a.date(), // día de entrega o día de la actividad
       startTime: a.string(), // "10:00" (fotoshoots, reuniones)
@@ -176,9 +198,13 @@ const schema = a
       reminderFor: a.string(), // fecha y hora de la que ya se mandó recordatorio
     })
     .authorization((allow) => [
-      allow.groups(ADMINS),
-      // La persona puede crearse tareas extra, pero solo asignadas a sí misma
-      allow.ownerDefinedIn("assigneeOwner").to(["create", "read", "update"]),
+      allow.groups(ASSIGNERS),
+      // Edita, aprueba, regresa y elimina cualquier tarea, pero no la crea para otros
+      allow.group("disenador").to(["read", "update", "delete"]),
+      // La persona puede crearse tareas extra, pero solo asignadas a sí misma.
+      // "delete" aquí solo le deja vaciar campos (ej. entregar sin nota): borrar la
+      // tarea exige "delete" en todos los campos y no lo tiene en assigneeId/assigneeOwner.
+      allow.ownerDefinedIn("assigneeOwner").to(["create", "read", "update", "delete"]),
       allow.groups(TEAM).to(["read"]),
     ]),
 
@@ -254,7 +280,7 @@ const schema = a
     .authorization((allow) => [
       allow.groups(ADMINS),
       allow.group("fotografo").to(["create", "read", "update"]),
-      allow.groups(["community", "disenador", "creador"]).to(["read"]),
+      allow.groups(["community", "creador"]).to(["read"]),
     ]),
 
   // ---------- Métricas automáticas (Meta / TikTok) ----------
@@ -280,7 +306,7 @@ const schema = a
     .authorization((allow) => [allow.groups([...ADMINS, "community"])])
     .handler(a.handler.function(socialMetrics)),
 
-  // Estado de la integración y utilidades de conexión (solo admin):
+  // Estado de la integración y utilidades de conexión (solo acceso total):
   // action = status | metaAccounts | tiktokAuthUrl
   socialAdmin: a
     .mutation()
@@ -289,7 +315,7 @@ const schema = a
     .authorization((allow) => [allow.groups(ADMINS)])
     .handler(a.handler.function(socialMetrics)),
 
-  // ---------- Dinero (solo admin) ----------
+  // ---------- Dinero (solo acceso total) ----------
   Payment: a
     .model({
       clientId: a.id().required(),
