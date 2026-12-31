@@ -29,8 +29,8 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   }
 
   return (
-    <div className="min-h-screen bg-paper">
-      <header className="border-b border-ink/10 bg-card">
+    <div className="min-h-screen bg-paper print:bg-white">
+      <header className="border-b border-ink/10 bg-card print:hidden">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
           <p className="font-display text-lg font-bold tracking-tight text-ink">
             SIMETRÍA<span className="text-azul">.</span>{" "}
@@ -49,7 +49,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
           </button>
         </div>
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-8">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 py-8 print:p-0">{children}</main>
     </div>
   );
 }

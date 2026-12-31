@@ -13,9 +13,11 @@ import {
   type MonthlyReport,
   type NetworkMetrics,
 } from "@/lib/admin/client";
-import { NETWORKS, labelOf, monthKey, monthLabel, num, toISODate } from "@/lib/admin/constants";
+import { NETWORKS, monthKey, monthLabel, toISODate } from "@/lib/admin/constants";
 import { Button, Card, Empty, Field, PageHeader, inputClass } from "@/components/admin/ui";
-import { useSession } from "@/lib/admin/session";
+import { canEditReports, useSession } from "@/lib/admin/session";
+import ReportPreview from "@/components/ReportPreview";
+import { ReportHistory, ReportsByClient } from "@/components/admin/ReportHistory";
 import SocialMetricsPanel, { type SyncedMetrics } from "@/components/admin/SocialMetricsPanel";
 
 type MetricRow = {
@@ -87,6 +89,7 @@ function Reportes() {
   const router = useRouter();
   const params = useSearchParams();
   const session = useSession();
+  const canEdit = canEditReports(session);
   const clientId = params.get("cliente") ?? "";
 
   const [clients, setClients] = useState<Client[]>([]);
@@ -99,6 +102,7 @@ function Reportes() {
   const [recommendations, setRecommendations] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState("");
+  const [view, setView] = useState<"historial" | "capturar">("historial");
 
   useEffect(() => {
     listClients(session.isAdmin).then(setClients);
@@ -160,8 +164,8 @@ function Reportes() {
 
   const published = posts.filter((p) => p.status === "publicado");
   const publishedByNetwork = useMemo(() => {
-    const map = new Map<string, number>();
-    published.forEach((p) => map.set(p.network, (map.get(p.network) ?? 0) + 1));
+    const map: Record<string, number> = {};
+    published.forEach((p) => (map[p.network] = (map[p.network] ?? 0) + 1));
     return map;
   }, [published]);
 
@@ -215,6 +219,16 @@ function Reportes() {
     else await load();
   }
 
+  async function toggleVisible() {
+    if (!report) return;
+    const { errors } = await adminClient.models.MonthlyReport.update({
+      id: report.id,
+      visibleToClient: !report.visibleToClient,
+    });
+    if (errors) alert("Error al guardar: " + errorMessage(errors));
+    else await load();
+  }
+
   const usedNetworks = new Set(rows.map((r) => r.network));
 
   /** Mete lo que trajeron las APIs en el formulario; lo que venga vacío se deja como estaba (captura manual). */
@@ -242,175 +256,230 @@ function Reportes() {
     <>
       <PageHeader
         title="Reportes mensuales"
-        subtitle="Captura las métricas del mes y descarga el PDF para el cliente."
+        subtitle={
+          canEdit
+            ? "Historial de cada cliente: sube reportes en PDF o captura las métricas del mes."
+            : "Historial de reportes de cada cliente."
+        }
       />
 
       <div className="mt-6 flex flex-wrap items-center gap-3 print:hidden">
         <select
           value={clientId}
-          onChange={(e) => router.replace(`/admin/reportes?cliente=${e.target.value}`)}
+          onChange={(e) => router.replace(e.target.value ? `/admin/reportes?cliente=${e.target.value}` : "/admin/reportes")}
           className={`${inputClass} mt-0 w-auto`}
         >
-          <option value="" disabled>
-            Selecciona un cliente
-          </option>
+          <option value="">Todos los clientes</option>
           {clients.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
             </option>
           ))}
         </select>
-        <div className="flex items-center gap-1">
-          <button onClick={() => shiftMonth(-1)} aria-label="Mes anterior" className="rounded p-2 hover:bg-ink/5">
-            <ChevronLeft size={18} />
-          </button>
-          <span className="min-w-40 text-center font-display font-bold text-ink">{monthLabel(month)}</span>
-          <button onClick={() => shiftMonth(1)} aria-label="Mes siguiente" className="rounded p-2 hover:bg-ink/5">
-            <ChevronRight size={18} />
-          </button>
-        </div>
-        {reports.length > 0 && (
-          <span className="text-xs text-ink/50">
-            Reportes guardados:{" "}
-            {reports.map((r) => (
-              <button
-                key={r.id}
-                onClick={() => setMonth(r.month)}
-                className={`mr-2 hover:underline ${r.month === month ? "font-bold text-azul" : "text-azul"}`}
-              >
-                {monthLabel(r.month)}
-              </button>
-            ))}
-          </span>
+        {clientId && (
+            <div className="flex gap-2">
+              {(
+                [
+                  ["historial", "Historial"],
+                  ["capturar", canEdit ? "Capturar mes" : "Ver por mes"],
+                ] as const
+              ).map(([v, label]) => (
+                <button
+                  key={v}
+                  onClick={() => setView(v)}
+                  className={`rounded-full border px-4 py-1.5 text-sm ${
+                    view === v ? "border-azul bg-azul text-paper" : "border-ink/15 bg-card text-ink/70"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+        )}
+        {clientId && view === "capturar" && (
+          <div className="flex items-center gap-1">
+            <button onClick={() => shiftMonth(-1)} aria-label="Mes anterior" className="rounded p-2 hover:bg-ink/5">
+              <ChevronLeft size={18} />
+            </button>
+            <span className="min-w-40 text-center font-display font-bold text-ink">{monthLabel(month)}</span>
+            <button onClick={() => shiftMonth(1)} aria-label="Mes siguiente" className="rounded p-2 hover:bg-ink/5">
+              <ChevronRight size={18} />
+            </button>
+          </div>
         )}
       </div>
 
       {!clientId ? (
-        <Empty>Selecciona un cliente para capturar o ver su reporte.</Empty>
+        <ReportsByClient
+          clients={clients}
+          onOpen={(id) => {
+            setView("historial");
+            router.replace(`/admin/reportes?cliente=${id}`);
+          }}
+        />
       ) : !client ? (
         <Empty>Cargando...</Empty>
+      ) : view === "historial" ? (
+        <ReportHistory
+          key={client.id}
+          client={client}
+          reports={reports.filter((r) => r.clientId === client.id)}
+          onOpenReport={(m) => {
+            setMonth(m);
+            setView("capturar");
+          }}
+        />
+      ) : !canEdit && !report ? (
+        <Empty>No hay reporte capturado de {monthLabel(month)}. Revisa el historial por si está en PDF.</Empty>
       ) : (
-        <div className="mt-6 grid gap-6 xl:grid-cols-2 print:mt-0 print:block">
-          {/* -------- Captura -------- */}
-          <div className="space-y-4 print:hidden">
-            <Card>
-              <p className="text-sm text-ink/60">
-                Del calendario: <b className="text-ink">{published.length}</b> publicadas de{" "}
-                {posts.length} planeadas
-                {client.postsPerMonth ? ` (el plan incluye ${client.postsPerMonth})` : ""}.
-              </p>
-            </Card>
-
-            <SocialMetricsPanel
-              client={client}
-              month={month}
-              isAdmin={session.isAdmin}
-              onResults={applySynced}
-            />
-
-            {rows.map((r, i) => (
-              <Card key={i}>
-                <div className="flex items-center justify-between">
-                  <select
-                    value={r.network}
-                    onChange={(e) => updateRow(i, "network", e.target.value)}
-                    className="rounded-sm border border-ink/15 bg-paper px-2 py-1 font-display font-bold text-ink"
-                  >
-                    {NETWORKS.map((n) => (
-                      <option key={n.value} value={n.value}>
-                        {n.label}
-                      </option>
-                    ))}
-                  </select>
-                  {r.source === "auto" && (
-                    <span className="ml-2 flex-1 text-[11px] text-azul">
-                      Traído de la API{r.syncedAt ? ` el ${new Date(r.syncedAt).toLocaleDateString("es-MX")}` : ""}
-                    </span>
-                  )}
-                  <button
-                    onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
-                    aria-label="Quitar red"
-                    className="rounded p-1.5 text-ink/40 hover:bg-red-50 hover:text-red-600"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {METRIC_FIELDS.map((f) => (
-                    <Field key={f.key} label={f.label}>
-                      <input
-                        type="number"
-                        min="0"
-                        value={r[f.key]}
-                        onChange={(e) => updateRow(i, f.key, e.target.value)}
-                        className={inputClass}
-                      />
-                    </Field>
-                  ))}
-                </div>
-              </Card>
-            ))}
-
-            <Button
-              variant="ghost"
-              onClick={() =>
-                setRows((prev) => [
-                  ...prev,
-                  emptyRow(NETWORKS.find((n) => !usedNetworks.has(n.value))?.value ?? "otro"),
-                ])
-              }
-            >
-              <span className="flex items-center gap-1">
-                <Plus size={14} /> Agregar red
-              </span>
-            </Button>
-
-            <Card className="space-y-4">
-              <Field label="Lo más destacado del mes">
-                <textarea
-                  rows={4}
-                  value={highlights}
-                  placeholder="Mejor publicación, campañas, logros..."
-                  onChange={(e) => setHighlights(e.target.value)}
-                  className={inputClass}
-                />
-              </Field>
-              <Field label="Recomendaciones para el siguiente mes">
-                <textarea
-                  rows={4}
-                  value={recommendations}
-                  onChange={(e) => setRecommendations(e.target.value)}
-                  className={inputClass}
-                />
-              </Field>
-            </Card>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button onClick={handleSave} disabled={saving}>
-                {saving ? "Guardando..." : report ? "Guardar cambios" : "Guardar reporte"}
-              </Button>
+        <div className={`mt-6 grid gap-6 print:mt-0 print:block ${canEdit ? "xl:grid-cols-2" : "max-w-3xl"}`}>
+          {!canEdit && (
+            <div className="print:hidden">
               <Button variant="ghost" onClick={() => window.print()}>
                 <span className="flex items-center gap-1">
                   <Printer size={14} /> Descargar PDF
                 </span>
               </Button>
-              {report && (
-                <Button variant="danger" onClick={handleDelete}>
-                  Eliminar
-                </Button>
-              )}
-              {savedAt && <span className="text-xs text-ink/50">Guardado a las {savedAt}</span>}
             </div>
-            <p className="text-xs text-ink/40">
-              Para el PDF: en la ventana de impresión elige “Guardar como PDF”.
-            </p>
-          </div>
+          )}
+          {/* -------- Captura -------- */}
+          {canEdit && (
+            <div className="space-y-4 print:hidden">
+              <Card>
+                <p className="text-sm text-ink/60">
+                  Del calendario: <b className="text-ink">{published.length}</b> publicadas de{" "}
+                  {posts.length} planeadas
+                  {client.postsPerMonth ? ` (el plan incluye ${client.postsPerMonth})` : ""}.
+                </p>
+              </Card>
+
+              <SocialMetricsPanel
+                client={client}
+                month={month}
+                isAdmin={session.isAdmin}
+                onResults={applySynced}
+              />
+
+              {rows.map((r, i) => (
+                <Card key={i}>
+                  <div className="flex items-center justify-between">
+                    <select
+                      value={r.network}
+                      onChange={(e) => updateRow(i, "network", e.target.value)}
+                      className="rounded-sm border border-ink/15 bg-paper px-2 py-1 font-display font-bold text-ink"
+                    >
+                      {NETWORKS.map((n) => (
+                        <option key={n.value} value={n.value}>
+                          {n.label}
+                        </option>
+                      ))}
+                    </select>
+                    {r.source === "auto" && (
+                      <span className="ml-2 flex-1 text-[11px] text-azul">
+                        Traído de la API{r.syncedAt ? ` el ${new Date(r.syncedAt).toLocaleDateString("es-MX")}` : ""}
+                      </span>
+                    )}
+                    <button
+                      onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
+                      aria-label="Quitar red"
+                      className="rounded p-1.5 text-ink/40 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {METRIC_FIELDS.map((f) => (
+                      <Field key={f.key} label={f.label}>
+                        <input
+                          type="number"
+                          min="0"
+                          value={r[f.key]}
+                          onChange={(e) => updateRow(i, f.key, e.target.value)}
+                          className={inputClass}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                </Card>
+              ))}
+
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  setRows((prev) => [
+                    ...prev,
+                    emptyRow(NETWORKS.find((n) => !usedNetworks.has(n.value))?.value ?? "otro"),
+                  ])
+                }
+              >
+                <span className="flex items-center gap-1">
+                  <Plus size={14} /> Agregar red
+                </span>
+              </Button>
+
+              <Card className="space-y-4">
+                <Field label="Lo más destacado del mes">
+                  <textarea
+                    rows={4}
+                    value={highlights}
+                    placeholder="Mejor publicación, campañas, logros..."
+                    onChange={(e) => setHighlights(e.target.value)}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Recomendaciones para el siguiente mes">
+                  <textarea
+                    rows={4}
+                    value={recommendations}
+                    onChange={(e) => setRecommendations(e.target.value)}
+                    className={inputClass}
+                  />
+                </Field>
+              </Card>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button onClick={handleSave} disabled={saving}>
+                  {saving ? "Guardando..." : report ? "Guardar cambios" : "Guardar reporte"}
+                </Button>
+                <Button variant="ghost" onClick={() => window.print()}>
+                  <span className="flex items-center gap-1">
+                    <Printer size={14} /> Descargar PDF
+                  </span>
+                </Button>
+                {report && (
+                  <Button variant="ghost" onClick={toggleVisible}>
+                    {report.visibleToClient ? "Quitar del portal" : "Mostrar en el portal"}
+                  </Button>
+                )}
+                {report && (
+                  <Button variant="danger" onClick={handleDelete}>
+                    Eliminar
+                  </Button>
+                )}
+                {savedAt && <span className="text-xs text-ink/50">Guardado a las {savedAt}</span>}
+              </div>
+              <p className="text-xs text-ink/40">
+                {report?.visibleToClient
+                  ? "El cliente ya ve este reporte en su portal; lo que guardes aquí se actualiza ahí. "
+                  : "El cliente no ve este reporte hasta que lo muestres en el portal. "}
+                Para el PDF: en la ventana de impresión elige “Guardar como PDF”.
+              </p>
+            </div>
+          )}
 
           {/* -------- Vista previa / PDF -------- */}
           <ReportPreview
-            client={client}
+            clientName={client.name}
             month={month}
-            rows={rows}
+            rows={rows.map((r) => ({
+              network: r.network,
+              followersStart: toInt(r.followersStart),
+              followersEnd: toInt(r.followersEnd),
+              reach: toInt(r.reach),
+              impressions: toInt(r.impressions),
+              interactions: toInt(r.interactions),
+              source: r.source,
+            }))}
             highlights={highlights}
             recommendations={recommendations}
             published={published.length}
@@ -420,152 +489,5 @@ function Reportes() {
         </div>
       )}
     </>
-  );
-}
-
-function ReportPreview({
-  client,
-  month,
-  rows,
-  highlights,
-  recommendations,
-  published,
-  planned,
-  publishedByNetwork,
-}: {
-  client: Client;
-  month: string;
-  rows: MetricRow[];
-  highlights: string;
-  recommendations: string;
-  published: number;
-  planned: number;
-  publishedByNetwork: Map<string, number>;
-}) {
-  return (
-    <article className="h-fit rounded-sm border border-ink/10 bg-white p-8 text-ink shadow-sm print:border-0 print:p-0 print:shadow-none">
-      <header className="flex items-start justify-between border-b border-ink/10 pb-5">
-        <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink/50">Reporte de redes sociales</p>
-          <h2 className="mt-1 font-display text-2xl font-bold tracking-tight">{client.name}</h2>
-          <p className="text-sm text-ink/60">{monthLabel(month)}</p>
-        </div>
-        <p className="font-display text-lg font-bold tracking-tight">
-          SIMETRÍA<span className="text-azul">.</span>
-        </p>
-      </header>
-
-      <section className="mt-6 grid grid-cols-2 gap-3">
-        <div className="rounded-sm bg-paper p-4">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-ink/50">Publicaciones</p>
-          <p className="mt-1 font-display text-2xl font-bold">
-            {published}
-            {planned ? <span className="text-base font-normal text-ink/40"> / {planned}</span> : null}
-          </p>
-        </div>
-        <div className="rounded-sm bg-paper p-4">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-ink/50">Alcance total</p>
-          <p className="mt-1 font-display text-2xl font-bold">
-            {num(rows.reduce((s, r) => s + (toInt(r.reach) ?? 0), 0))}
-          </p>
-        </div>
-      </section>
-
-      {rows.map((r, i) => {
-        const start = toInt(r.followersStart);
-        const end = toInt(r.followersEnd);
-        const growth = start != null && end != null ? end - start : null;
-        const growthPct = growth != null && start ? (growth / start) * 100 : null;
-        const reach = toInt(r.reach);
-        const inter = toInt(r.interactions);
-        const engagement = reach && inter != null ? (inter / reach) * 100 : null;
-        return (
-          <section key={i} className="mt-6 break-inside-avoid">
-            <h3 className="font-display text-lg font-bold">
-              {labelOf(NETWORKS, r.network)}
-              <span className="ml-2 text-sm font-normal text-ink/50">
-                {publishedByNetwork.get(r.network) ?? 0} publicaciones
-              </span>
-            </h3>
-            <div className="mt-2 grid grid-cols-3 gap-2 text-sm">
-              <Metric label="Seguidores" value={end != null ? num(end) : "—"} />
-              <Metric
-                label="Crecimiento"
-                value={
-                  growth != null
-                    ? `${growth >= 0 ? "+" : ""}${num(growth)}${
-                        growthPct != null ? ` (${growthPct.toFixed(1)}%)` : ""
-                      }`
-                    : "—"
-                }
-                tone={growth != null ? (growth >= 0 ? "up" : "down") : undefined}
-              />
-              <Metric label="Alcance" value={reach != null ? num(reach) : "—"} />
-              <Metric label="Impresiones" value={toInt(r.impressions) != null ? num(toInt(r.impressions)) : "—"} />
-              <Metric label="Interacciones" value={inter != null ? num(inter) : "—"} />
-              <Metric
-                label="Engagement"
-                value={engagement != null ? `${engagement.toFixed(1)}%` : "—"}
-                hint="Interacciones / alcance"
-              />
-            </div>
-          </section>
-        );
-      })}
-
-      {highlights.trim() && (
-        <section className="mt-6 break-inside-avoid">
-          <h3 className="font-display text-lg font-bold">Lo más destacado</h3>
-          <p className="mt-1 whitespace-pre-line text-sm text-ink/80">{highlights}</p>
-        </section>
-      )}
-      {recommendations.trim() && (
-        <section className="mt-6 break-inside-avoid">
-          <h3 className="font-display text-lg font-bold">Siguientes pasos</h3>
-          <p className="mt-1 whitespace-pre-line text-sm text-ink/80">{recommendations}</p>
-        </section>
-      )}
-
-      {rows.some((r) => r.source === "auto") && (
-        <p className="mt-6 text-[10px] text-ink/40">
-          Datos de{" "}
-          {rows
-            .filter((r) => r.source === "auto")
-            .map((r) => labelOf(NETWORKS, r.network))
-            .join(", ")}{" "}
-          obtenidos directamente de la plataforma.
-        </p>
-      )}
-
-      <footer className="mt-8 border-t border-ink/10 pt-3 font-mono text-[10px] uppercase tracking-wider text-ink/40">
-        Simetría · Marketing, fotografía y desarrollo web
-      </footer>
-    </article>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  hint,
-  tone,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  tone?: "up" | "down";
-}) {
-  return (
-    <div className="rounded-sm border border-ink/10 p-3">
-      <p className="font-mono text-[10px] uppercase tracking-wider text-ink/50">{label}</p>
-      <p
-        className={`mt-0.5 font-display text-lg font-bold ${
-          tone === "up" ? "text-emerald-700" : tone === "down" ? "text-red-600" : ""
-        }`}
-      >
-        {value}
-      </p>
-      {hint && <p className="text-[10px] text-ink/40">{hint}</p>}
-    </div>
   );
 }

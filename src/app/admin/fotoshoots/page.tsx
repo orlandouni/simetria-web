@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getUrl, remove, uploadData } from "aws-amplify/storage";
-import { ArrowLeft, Copy, Heart, ImagePlus, Plus, Send, Trash2 } from "lucide-react";
+import { ArrowLeft, Copy, ExternalLink, Heart, ImagePlus, Plus, Send, Trash2 } from "lucide-react";
 import {
   adminClient,
   errorMessage,
@@ -29,9 +29,13 @@ const clean = (p: GalleryPhoto): GalleryPhoto => ({
   comment: p.comment ?? null,
 });
 
+/** Desde dic-2026 solo se guarda la versión ligera; las galerías viejas conservan su original. */
+const isLight = (p: GalleryPhoto) => p.path.includes("/previews/");
+
 /**
- * Versión ligera (máx. 1600 px, JPG) para ver la galería rápido. Si el navegador
- * no puede leer la imagen (HEIC, RAW...), regresa null y se usa el original.
+ * Versión ligera (máx. 1600 px, JPG), que es lo único que se guarda en la nube.
+ * Si el navegador no puede leer la imagen (HEIC, RAW...), regresa null y esa
+ * foto no se sube.
  */
 async function makePreview(file: File): Promise<Blob | null> {
   try {
@@ -40,7 +44,12 @@ async function makePreview(file: File): Promise<Blob | null> {
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    // Fondo blanco: el JPG no tiene transparencia y un PNG saldría con fondo negro
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
     return await new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", 0.82));
   } catch {
@@ -118,7 +127,7 @@ export default function FotoshootsPage() {
     <>
       <PageHeader
         title="Fotoshoots"
-        subtitle="Sube las fotos de cada sesión; el cliente las ve, descarga y aprueba desde su portal."
+        subtitle="Sube las fotos de cada sesión: el cliente las ve, elige y aprueba en su portal, y las originales se entregan con link de Drive."
         actions={
           canEdit && (
             <Button onClick={() => setEditing("new")}>
@@ -241,6 +250,7 @@ function GalleryDetail({
 
   const chosen = photos.filter((p) => p.selected);
   const shown = onlyChosen ? chosen : photos;
+  const missingLink = !gallery.downloadLink && photos.some(isLight);
 
   async function save(fields: Partial<PhotoGallery>) {
     const { errors } = await adminClient.models.PhotoGallery.update({ id: gallery.id, ...fields });
@@ -252,20 +262,24 @@ function GalleryDetail({
     const list = Array.from(files);
     let current = photos.map(clean);
     const base = `galerias/${gallery.clientId}/${gallery.id}`;
+    const unreadable: string[] = [];
     try {
       for (let i = 0; i < list.length; i++) {
         const file = list[i];
         setProgress(`Subiendo ${i + 1} de ${list.length}: ${file.name}`);
-        const stamp = `${Date.now()}-${safeName(file.name)}`;
-        const path = `${base}/originales/${stamp}`;
-        await uploadData({ path, data: file, options: { contentType: file.type || undefined } }).result;
         const preview = await makePreview(file);
-        let previewPath: string | null = null;
-        if (preview) {
-          previewPath = `${base}/previews/${stamp.replace(/\.[^.]+$/, "")}.jpg`;
-          await uploadData({ path: previewPath, data: preview, options: { contentType: "image/jpeg" } }).result;
+        if (!preview) {
+          unreadable.push(file.name);
+          continue;
         }
-        current = [...current, { path, previewPath, name: file.name, size: file.size, selected: false, comment: null }];
+        const stamp = `${Date.now()}-${safeName(file.name)}`;
+        const path = `${base}/previews/${stamp.replace(/\.[^.]+$/, "")}.jpg`;
+        await uploadData({ path, data: preview, options: { contentType: "image/jpeg" } }).result;
+        // El nombre es el del archivo original, para encontrarlo después en Drive
+        current = [
+          ...current,
+          { path, previewPath: null, name: file.name, size: preview.size, selected: false, comment: null },
+        ];
         // Se guarda después de cada foto para no perder nada si se corta la subida
         await save({ photos: current });
       }
@@ -275,6 +289,12 @@ function GalleryDetail({
       setProgress("");
       if (fileInput.current) fileInput.current.value = "";
       await onChanged();
+      if (unreadable.length > 0) {
+        alert(
+          `Fotos que no se subieron: ${unreadable.length}. El navegador no puede leer su formato (HEIC, RAW...). ` +
+            `Expórtalas a JPG y vuelve a subirlas; las originales van en Drive.\n\n${unreadable.join("\n")}`
+        );
+      }
     }
   }
 
@@ -293,6 +313,12 @@ function GalleryDetail({
 
   async function publish() {
     if (photos.length === 0) return alert("Sube al menos una foto antes de publicar.");
+    if (
+      missingLink &&
+      !confirm("Esta galería no tiene el link de Drive, así que el cliente solo podrá descargar la versión ligera. ¿Publicar de todos modos?")
+    ) {
+      return;
+    }
     setBusy(true);
     try {
       await save({ status: "publicada", publishedAt: new Date().toISOString() });
@@ -306,8 +332,9 @@ function GalleryDetail({
           subject: `Tus fotos están listas: ${gallery.title}`,
           body:
             `Hola${client.contactName ? ` ${client.contactName.split(" ")[0]}` : ""},\n\n` +
-            `Ya puedes ver y descargar las fotos de "${gallery.title}" en tu portal:\n` +
+            `Ya puedes ver las fotos de "${gallery.title}" en tu portal:\n` +
             `${window.location.origin}/portal\n\n` +
+            (gallery.downloadLink ? "Ahí mismo está el link para descargar las originales.\n\n" : "") +
             (gallery.maxSelections
               ? `Elige tus ${gallery.maxSelections} favoritas y apruébalas desde ahí.\n\n`
               : "Cuando las revises, apruébalas o dinos qué cambiar desde ahí.\n\n") +
@@ -440,8 +467,31 @@ function GalleryDetail({
             </Button>
           </>
         )}
+        {gallery.downloadLink && (
+          <a
+            href={gallery.downloadLink}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-1 text-sm text-azul hover:underline"
+          >
+            <ExternalLink size={14} /> Originales en Drive
+          </a>
+        )}
         {progress && <span className="text-sm text-azul">{progress}</span>}
       </div>
+      {canEdit && (
+        <p className="mt-2 text-xs text-ink/50">
+          Aquí se guarda solo una versión ligera de cada foto. Sube las originales a Drive.
+        </p>
+      )}
+      {canEdit && missingLink && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+          <span className="flex-1">Falta el link de Drive con las originales.</span>
+          <Button variant="ghost" className="px-3 py-1" onClick={onEdit}>
+            Agregar link
+          </Button>
+        </div>
+      )}
 
       {shown.length === 0 ? (
         <Empty>{canEdit ? "Sube las fotos editadas de la sesión." : "Esta galería todavía no tiene fotos."}</Empty>
@@ -543,8 +593,13 @@ function GalleryModal({
       taskId: taskId || null,
     };
     try {
+      // Al editar solo se manda lo que cambió: el fotógrafo no tiene permiso de
+      // enviar campos vacíos, aunque ya estuvieran vacíos.
+      const changed = Object.fromEntries(
+        Object.entries(payload).filter(([key, value]) => value !== (gallery?.[key as keyof typeof payload] ?? null))
+      ) as Partial<typeof payload>;
       const res = gallery
-        ? await adminClient.models.PhotoGallery.update({ id: gallery.id, ...payload })
+        ? await adminClient.models.PhotoGallery.update({ id: gallery.id, ...changed })
         : await adminClient.models.PhotoGallery.create({ ...payload, status: "borrador", photos: [] });
       if (res.errors || !res.data) throw res.errors ?? new Error("No se guardó");
       onSaved(res.data.id);
@@ -625,16 +680,20 @@ function GalleryModal({
               className={inputClass}
             />
           </Field>
-          <Field label="Link de descarga completa (opcional)">
+          <Field label="Link de Drive con las originales">
             <input
               type="url"
               value={downloadLink}
-              placeholder="Drive / WeTransfer"
+              placeholder="https://drive.google.com/..."
               onChange={(e) => setDownloadLink(e.target.value)}
               className={inputClass}
             />
           </Field>
         </div>
+        <p className="text-xs text-ink/50">
+          En Drive, comparte la carpeta como “Cualquier persona con el enlace” para que el cliente pueda abrirla. Puedes
+          agregar el link después.
+        </p>
         {!isAdmin && !gallery && (
           <p className="text-xs text-ink/50">Solo un admin puede eliminar galerías.</p>
         )}

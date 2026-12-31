@@ -22,7 +22,7 @@ import {
   labelOf,
   toISODate,
 } from "@/lib/admin/constants";
-import { isMyTask, useSession } from "@/lib/admin/session";
+import { canSeeTask, isMyTask, useSession } from "@/lib/admin/session";
 import { Badge, Button, Card, Empty, PageHeader, inputClass } from "@/components/admin/ui";
 import { Deliverables, DeliveryModal, TaskModal } from "@/components/admin/TaskModal";
 
@@ -59,11 +59,11 @@ function Tareas() {
       listAll((nextToken) => adminClient.models.TeamMember.list({ nextToken })),
       listClients(session.isAdmin),
     ]);
-    setTasks(t);
+    setTasks(t.filter((x) => canSeeTask(session, x)));
     setMembers(m.sort((a, b) => a.name.localeCompare(b.name, "es")));
     setClients(c);
     setLoading(false);
-  }, [session.isAdmin]);
+  }, [session]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -114,16 +114,21 @@ function Tareas() {
       <PageHeader
         title="Tareas"
         subtitle={
-          session.isAdmin
+          session.canAssign
             ? `${pendingReview} por revisar · ${myOpen} tuyas abiertas`
             : `${myOpen} tareas abiertas a tu nombre`
         }
         actions={
-          <Button onClick={() => setEditing("new")}>
-            <span className="flex items-center gap-1">
-              <Plus size={14} /> {session.canAssign ? "Nueva tarea" : "Agregar tarea extra"}
-            </span>
-          </Button>
+          <>
+            <Button variant="ghost" onClick={() => router.push("/admin/tareas/historial")}>
+              Historial
+            </Button>
+            <Button onClick={() => setEditing("new")}>
+              <span className="flex items-center gap-1">
+                <Plus size={14} /> {session.canAssign ? "Nueva tarea" : "Agregar tarea extra"}
+              </span>
+            </Button>
+          </>
         }
       />
 
@@ -139,7 +144,7 @@ function Tareas() {
             {(
               [
                 ["mias", "Mis tareas"],
-                ...(session.isAdmin ? [["revisar", `Por revisar (${pendingReview})`]] : []),
+                ...(session.canAssign ? [["revisar", `Por revisar (${pendingReview})`]] : []),
                 ["todas", "Todo el equipo"],
               ] as [View, string][]
             ).map(([v, label]) => (
@@ -194,7 +199,7 @@ function Tareas() {
             const client = t.clientId ? clientById.get(t.clientId) : undefined;
             const overdue = t.dueDate && t.dueDate < today && t.status !== "completada";
             const mine = isMine(t);
-            const canEdit = session.isAdmin || (mine && t.extra && t.status === "pendiente");
+            const canEdit = session.canAssign || (mine && t.extra && t.status === "pendiente");
             return (
               <Card key={t.id} className={t.status === "completada" && !focusId ? "opacity-60" : ""}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -243,7 +248,7 @@ function Tareas() {
                     {mine && (t.status === "pendiente" || t.status === "en_progreso") && (
                       <Button onClick={() => setDelivering(t)}>Entregar</Button>
                     )}
-                    {session.isAdmin && t.status === "revision" && (
+                    {session.canAssign && t.status === "revision" && (
                       <>
                         <Button variant="ghost" onClick={() => returnTask(t)}>
                           Regresar

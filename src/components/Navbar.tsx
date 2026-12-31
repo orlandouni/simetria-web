@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
@@ -21,11 +22,16 @@ export default function Navbar() {
   return (
     <header className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">
       <nav className="flex w-full max-w-2xl items-center justify-between rounded-full border border-ink/10 bg-card/70 px-5 py-2.5 shadow-lg backdrop-blur-xl">
-        <Link
-          href="/"
-          className="font-display text-base font-bold tracking-tight text-ink"
-        >
-          SIMETRÍA
+        <Link href="/" className="shrink-0">
+          <Image
+            src="/marca/logo-simetria.png"
+            alt="Simetría, inicio"
+            width={480}
+            height={114}
+            unoptimized
+            loading="eager"
+            className="h-7 w-auto"
+          />
         </Link>
 
         <ul className="hidden items-center gap-6 md:flex">

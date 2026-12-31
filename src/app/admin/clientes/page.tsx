@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, BarChart3, Pencil, Trash2, Plus, KeyRound } from "lucide-react";
+import { remove } from "aws-amplify/storage";
+import { CalendarDays, BarChart3, Pencil, Trash2, Plus, KeyRound, FileSignature } from "lucide-react";
 import { adminClient, errorMessage, listAll, listClients, type Client } from "@/lib/admin/client";
 import { useSession } from "@/lib/admin/session";
 import { CLIENT_STATUSES, SERVICES, findOption, formatDate, labelOf, money } from "@/lib/admin/constants";
@@ -49,22 +50,29 @@ export default function ClientesPage() {
   async function handleDelete(c: Client) {
     if (
       !confirm(
-        `¿Eliminar a "${c.name}"? También se borran sus publicaciones del calendario y sus reportes. Esto no se puede deshacer.\n\nSi solo dejó de trabajar con ustedes, mejor cámbialo a "Terminado".`
+        `¿Eliminar a "${c.name}"? También se borran sus publicaciones del calendario y sus reportes, incluidos los PDF. Esto no se puede deshacer.\n\nSi solo dejó de trabajar con ustedes, mejor cámbialo a "Terminado".`
       )
     )
       return;
     try {
-      const [posts, reports] = await Promise.all([
+      const [posts, reports, reportFiles] = await Promise.all([
         listAll((nextToken) =>
           adminClient.models.ContentPost.list({ filter: { clientId: { eq: c.id } }, nextToken })
         ),
         listAll((nextToken) =>
           adminClient.models.MonthlyReport.list({ filter: { clientId: { eq: c.id } }, nextToken })
         ),
+        listAll((nextToken) =>
+          adminClient.models.ReportFile.list({ filter: { clientId: { eq: c.id } }, nextToken })
+        ),
       ]);
       await Promise.all([
         ...posts.map((p) => adminClient.models.ContentPost.delete({ id: p.id })),
         ...reports.map((r) => adminClient.models.MonthlyReport.delete({ id: r.id })),
+        ...reportFiles.map(async (f) => {
+          await adminClient.models.ReportFile.delete({ id: f.id });
+          await remove({ path: f.path }).catch(() => {});
+        }),
       ]);
       const { errors } = await adminClient.models.Client.delete({ id: c.id });
       if (errors) throw errors;
@@ -241,6 +249,14 @@ export default function ClientesPage() {
                 >
                   <BarChart3 size={14} /> Reportes
                 </Link>
+                {session.isAdmin && (
+                  <Link
+                    href={`/admin/contratos?cliente=${c.id}`}
+                    className="flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/70 hover:border-azul hover:text-azul"
+                  >
+                    <FileSignature size={14} /> Contratos
+                  </Link>
+                )}
                 {session.isAdmin && (
                   <button
                     onClick={() => setPortalFor(c)}

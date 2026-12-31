@@ -21,6 +21,7 @@ import {
   KanbanSquare,
   Camera,
   Tags,
+  FileSignature,
 } from "lucide-react";
 import "@/lib/amplifyClient";
 import { adminClient, errorMessage, listAll } from "@/lib/admin/client";
@@ -40,6 +41,7 @@ const nav = [
   { href: "/admin/proyectos", section: "proyectos", label: "Proyectos y tickets", icon: KanbanSquare },
   { href: "/admin/cobros", section: "cobros", label: "Cobros", icon: Wallet },
   { href: "/admin/cotizaciones", section: "cotizaciones", label: "Cotizaciones", icon: FileText },
+  { href: "/admin/contratos", section: "contratos", label: "Contratos", icon: FileSignature },
   { href: "/admin/catalogo", section: "catalogo", label: "Catálogo y precios", icon: Tags },
   { href: "/admin/equipo", section: "equipo", label: "Equipo", icon: UserCog },
   { href: "/admin/portafolio", section: "portafolio", label: "Portafolio web", icon: Images },

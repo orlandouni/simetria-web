@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { getUrl, uploadData } from "aws-amplify/storage";
 import { ExternalLink, FileIcon } from "lucide-react";
 import { adminClient, errorMessage, type Client, type Task, type TeamMember } from "@/lib/admin/client";
-import { PRIORITIES, ROLES, TASK_STATUSES, TASK_TYPES, findOption, formatDate, labelOf } from "@/lib/admin/constants";
+import { NETWORKS, PRIORITIES, ROLES, TASK_STATUSES, TASK_TYPES, findOption, formatDate, labelOf } from "@/lib/admin/constants";
 import { useSession } from "@/lib/admin/session";
 import { Badge, Button, Field, Modal, inputClass } from "./ui";
 
@@ -18,7 +18,7 @@ export function TaskModal({
   onSaved,
 }: {
   task?: Task;
-  defaults?: { dueDate?: string; clientId?: string; type?: string };
+  defaults?: { dueDate?: string; clientId?: string; type?: string; network?: string };
   members: TeamMember[];
   clients: Client[];
   onClose: () => void;
@@ -27,6 +27,7 @@ export function TaskModal({
   const session = useSession();
   const [title, setTitle] = useState(task?.title ?? "");
   const [type, setType] = useState(task?.type ?? defaults?.type ?? "contenido");
+  const [network, setNetwork] = useState(task ? (task.network ?? "") : (defaults?.network ?? ""));
   const [description, setDescription] = useState(task?.description ?? "");
   const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? (session.canAssign ? "" : session.memberId));
   const [clientId, setClientId] = useState(task?.clientId ?? defaults?.clientId ?? "");
@@ -56,6 +57,7 @@ export function TaskModal({
     const payload = {
       title: title.trim(),
       type,
+      network: network || null,
       description: description.trim() || null,
       clientId: clientId || null,
       dueDate: dueDate || null,
@@ -155,6 +157,16 @@ export function TaskModal({
               ))}
             </select>
           </Field>
+          <Field label="Red social">
+            <select value={network} onChange={(e) => setNetwork(e.target.value)} className={inputClass}>
+              <option value="">{task?.postId ? "La de su publicación" : "Ninguna"}</option>
+              {NETWORKS.map((n) => (
+                <option key={n.value} value={n.value}>
+                  {n.label}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field label={isEvent ? "Día *" : "Fecha de entrega *"}>
             <input
               type="date"
@@ -189,7 +201,7 @@ export function TaskModal({
         </div>
         <div className="flex justify-between gap-2">
           <div>
-            {task && session.isAdmin && (
+            {task && session.canAssign && (
               <Button type="button" variant="danger" onClick={handleDelete}>
                 Eliminar
               </Button>
@@ -212,11 +224,14 @@ export function TaskModal({
 /** Vista de solo lectura de una actividad, con sus entregables. */
 export function TaskDetails({
   task,
+  network = task.network,
   member,
   client,
   onClose,
 }: {
   task: Task;
+  /** Red de la tarea, o la de su publicación si la tarea no tiene una propia. */
+  network?: string | null;
   member?: TeamMember;
   client?: Client;
   onClose: () => void;
@@ -224,6 +239,7 @@ export function TaskDetails({
   return (
     <Modal title={task.title} onClose={onClose}>
       <div className="flex flex-wrap gap-2">
+        {network && <Badge option={findOption(NETWORKS, network)} />}
         <Badge option={findOption(TASK_TYPES, task.type ?? "otro")} />
         <Badge option={findOption(TASK_STATUSES, task.status)} />
       </div>

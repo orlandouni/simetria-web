@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Plus, ImageIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, ImageIcon, SlidersHorizontal } from "lucide-react";
 import { getUrl, remove, uploadData } from "aws-amplify/storage";
 import {
   adminClient,
@@ -15,7 +15,7 @@ import {
   type TeamMember,
 } from "@/lib/admin/client";
 import { TaskDetails, TaskModal } from "@/components/admin/TaskModal";
-import { isMyTask, useSession } from "@/lib/admin/session";
+import { canSeeTask, isMyTask, useSession } from "@/lib/admin/session";
 import {
   NETWORKS,
   POST_FORMATS,
@@ -50,6 +50,7 @@ function Calendario() {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [posts, setPosts] = useState<ContentPost[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [postNetworks, setPostNetworks] = useState<Record<string, string>>({}); // red de cada publicación, por id
   const [undated, setUndated] = useState<Task[]>([]); // tareas abiertas sin fecha
   const [loading, setLoading] = useState(true);
   const [month, setMonth] = useState(() => monthKey(new Date()));
@@ -57,6 +58,8 @@ function Calendario() {
   const [show, setShow] = useState<"todo" | "publicaciones" | "actividades">("todo");
   const [person, setPerson] = useState(session.canAssign ? "todos" : "yo");
   const [statusFilter, setStatusFilter] = useState("todos");
+  const [networkFilter, setNetworkFilter] = useState("todas"); // red, "todas" o "ninguna"
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [editing, setEditing] = useState<{ post?: ContentPost; date?: string } | null>(null);
   const [editingTask, setEditingTask] = useState<{ task?: Task; date?: string } | null>(null);
   const [viewingTask, setViewingTask] = useState<Task | null>(null);
@@ -67,7 +70,7 @@ function Calendario() {
     const first = `${month}-01`;
     const last = toISODate(new Date(y, m, 0));
     const byClient = clientFilter !== "todos" ? { clientId: { eq: clientFilter } } : {};
-    const [p, t] = await Promise.all([
+    const [p, allTasks] = await Promise.all([
       listAll((nextToken) =>
         adminClient.models.ContentPost.list({
           filter: { date: { between: [first, last] }, ...byClient },
@@ -81,12 +84,26 @@ function Calendario() {
         })
       ),
     ]);
+    const t = allTasks.filter((x) => canSeeTask(session, x));
     const inMonth = t.filter((x) => x.dueDate && x.dueDate >= first && x.dueDate <= last);
+    const open = t.filter((x) => !x.dueDate && x.status !== "completada");
+    // Una tarea ligada a una publicación usa su red, aunque la publicación sea de otro mes
+    const networks: Record<string, string> = Object.fromEntries(p.map((x) => [x.id, x.network]));
+    const missing = new Set(
+      [...inMonth, ...open].flatMap((x) => (x.postId && !x.network && !networks[x.postId] ? [x.postId] : []))
+    );
+    await Promise.all(
+      [...missing].map(async (id) => {
+        const { data } = await adminClient.models.ContentPost.get({ id });
+        if (data) networks[id] = data.network;
+      })
+    );
+    setPostNetworks(networks);
     setPosts(p.sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? ""))));
-    setUndated(t.filter((x) => !x.dueDate && x.status !== "completada"));
+    setUndated(open);
     setTasks(inMonth.sort((a, b) => ((a.dueDate ?? "") + (a.startTime ?? "")).localeCompare((b.dueDate ?? "") + (b.startTime ?? ""))));
     setLoading(false);
-  }, [month, clientFilter]);
+  }, [month, clientFilter, session]);
 
   useEffect(() => {
     listClients(session.isAdmin).then(setClients);
@@ -104,15 +121,31 @@ function Calendario() {
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   const selectedClient = clientFilter !== "todos" ? clientById.get(clientFilter) : undefined;
 
+  const networkOf = (t: Task) => t.network ?? (t.postId ? postNetworks[t.postId] : undefined);
+  const matchesNetwork = (network?: string | null) =>
+    networkFilter === "todas" || (network || "ninguna") === networkFilter;
+  // Lo nuevo se crea con la red que se está viendo
+  const defaultNetwork = NETWORKS.find((n) => n.value === networkFilter)?.value;
+
+  // Filtros puestos dentro del menú "Más filtros"
+  const activeFilters = [
+    show !== "todo",
+    show !== "publicaciones" && person !== "todos",
+    show !== "actividades" && statusFilter !== "todos",
+  ].filter(Boolean).length;
+
   const visiblePosts =
-    show === "actividades" ? [] : posts.filter((p) => statusFilter === "todos" || p.status === statusFilter);
-  const matchesPerson = (t: Task) => {
+    show === "actividades"
+      ? []
+      : posts.filter((p) => (statusFilter === "todos" || p.status === statusFilter) && matchesNetwork(p.network));
+  const matchesTask = (t: Task) => {
+    if (!matchesNetwork(networkOf(t))) return false;
     if (person === "yo") return isMyTask(session, t);
     if (person !== "todos") return t.assigneeId === person;
     return true;
   };
-  const visibleTasks = show === "publicaciones" ? [] : tasks.filter(matchesPerson);
-  const visibleUndated = show === "publicaciones" ? [] : undated.filter(matchesPerson);
+  const visibleTasks = show === "publicaciones" ? [] : tasks.filter(matchesTask);
+  const visibleUndated = show === "publicaciones" ? [] : undated.filter(matchesTask);
 
   function setClient(id: string) {
     router.replace(id === "todos" ? "/admin/contenido" : `/admin/contenido?cliente=${id}`);
@@ -125,7 +158,7 @@ function Calendario() {
 
   function openTask(t: Task) {
     const mine = isMyTask(session, t);
-    if (session.isAdmin || (mine && t.extra && t.status === "pendiente")) setEditingTask({ task: t });
+    if (session.canAssign || (mine && t.extra && t.status === "pendiente")) setEditingTask({ task: t });
     else setViewingTask(t);
   }
 
@@ -142,22 +175,32 @@ function Calendario() {
   }, [month]);
 
   const today = toISODate(new Date());
-  const typeCounts = TASK_TYPES.map((t) => ({
-    ...t,
-    n: visibleTasks.filter((x) => (x.type ?? "otro") === t.value).length,
-  })).filter((t) => t.n > 0);
+  // Cada cosa se cuenta una vez, por el color con el que se ve: su red o, si no tiene, su tipo
+  const networkCounts = NETWORKS.map((o) => ({
+    ...o,
+    n:
+      visiblePosts.filter((p) => p.network === o.value).length +
+      visibleTasks.filter((t) => networkOf(t) === o.value).length,
+  })).filter((o) => o.n > 0);
+  const typeCounts = TASK_TYPES.map((o) => ({
+    ...o,
+    n: visibleTasks.filter((t) => !networkOf(t) && (t.type ?? "otro") === o.value).length,
+  })).filter((o) => o.n > 0);
 
   const taskChip = (t: Task) => {
-    const opt = findOption(TASK_TYPES, t.type ?? "otro");
+    const type = findOption(TASK_TYPES, t.type ?? "otro");
+    const network = networkOf(t);
+    const color = network ? findOption(NETWORKS, network).color : type.color;
     const done = t.status === "completada";
     return (
       <button
         key={t.id}
         onClick={() => openTask(t)}
-        className={`block w-full truncate rounded-sm border border-dashed px-1.5 py-0.5 text-left text-[11px] ${opt.color} ${
+        className={`block w-full truncate rounded-sm border border-dashed px-1.5 py-0.5 text-left text-[11px] ${color} ${
           done ? "line-through opacity-50" : ""
         }`}
-        title={`${opt.label}: ${t.title} · ${memberById.get(t.assigneeId)?.name ?? ""}`}
+        style={network ? { borderColor: "rgb(255 255 255 / 0.8)" } : undefined}
+        title={`${network ? `${labelOf(NETWORKS, network)} · ` : ""}${type.label}: ${t.title} · ${memberById.get(t.assigneeId)?.name ?? ""}`}
       >
         {t.startTime && <b>{t.startTime} </b>}
         {clientFilter === "todos" && t.clientId && <b>{clientById.get(t.clientId)?.name}: </b>}
@@ -200,8 +243,8 @@ function Calendario() {
         }
       />
 
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        <select value={clientFilter} onChange={(e) => setClient(e.target.value)} className={`${inputClass} mt-0 w-auto`}>
+      <div className="relative mt-6 flex flex-wrap items-center gap-3">
+        <select value={clientFilter} onChange={(e) => setClient(e.target.value)} aria-label="Cliente" className={`${inputClass} mt-0 w-auto! max-w-48`}>
           <option value="todos">Todos los clientes</option>
           {clients.map((c) => (
             <option key={c.id} value={c.id}>
@@ -219,39 +262,81 @@ function Calendario() {
           </button>
         </div>
         <select
-          value={show}
-          onChange={(e) => setShow(e.target.value as typeof show)}
-          className={`${inputClass} mt-0 w-auto`}
+          value={networkFilter}
+          onChange={(e) => setNetworkFilter(e.target.value)}
+          aria-label="Red social"
+          className={`${inputClass} mt-0 w-auto!`}
         >
-          <option value="todo">Publicaciones y actividades</option>
-          <option value="publicaciones">Solo publicaciones</option>
-          <option value="actividades">Solo actividades</option>
+          <option value="todas">Todas las redes</option>
+          {NETWORKS.map((n) => (
+            <option key={n.value} value={n.value}>
+              {n.value === "otro" ? "Otra red" : n.label}
+            </option>
+          ))}
+          <option value="ninguna">Sin red social</option>
         </select>
-        {show !== "publicaciones" && (
-          <select value={person} onChange={(e) => setPerson(e.target.value)} className={`${inputClass} mt-0 w-auto`}>
-            <option value="todos">Todo el equipo</option>
-            <option value="yo">Solo lo mío</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        )}
-        {show !== "actividades" && (
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className={`${inputClass} mt-0 w-auto`}
+        <div className="sm:relative" onKeyDown={(e) => e.key === "Escape" && setFiltersOpen(false)}>
+          <button
+            onClick={() => setFiltersOpen((o) => !o)}
+            aria-expanded={filtersOpen}
+            className={`flex items-center gap-2 rounded-sm border px-3 py-2 text-sm ${
+              activeFilters > 0 ? "border-azul text-azul" : "border-ink/15 text-ink"
+            }`}
           >
-            <option value="todos">Publicaciones: todos los estados</option>
-            {POST_STATUSES.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        )}
+            <SlidersHorizontal size={14} /> Más filtros{activeFilters > 0 ? ` (${activeFilters})` : ""}
+          </button>
+          {filtersOpen && (
+            <>
+              <div className="fixed inset-0 z-10" onClick={() => setFiltersOpen(false)} />
+              <div className="absolute inset-x-0 top-full z-20 mt-1 sm:right-auto sm:w-72 space-y-3 rounded-sm border border-ink/10 bg-card p-4 shadow-xl">
+                <Field label="Mostrar">
+                  <select value={show} onChange={(e) => setShow(e.target.value as typeof show)} className={inputClass}>
+                    <option value="todo">Publicaciones y actividades</option>
+                    <option value="publicaciones">Solo publicaciones</option>
+                    <option value="actividades">Solo actividades</option>
+                  </select>
+                </Field>
+                {show !== "publicaciones" && (
+                  <Field label="Persona">
+                    <select value={person} onChange={(e) => setPerson(e.target.value)} className={inputClass}>
+                      <option value="todos">Todo el equipo</option>
+                      <option value="yo">Solo lo mío</option>
+                      {members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+                {show !== "actividades" && (
+                  <Field label="Estado de la publicación">
+                    <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={inputClass}>
+                      <option value="todos">Todos los estados</option>
+                      {POST_STATUSES.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+                {activeFilters > 0 && (
+                  <button
+                    onClick={() => {
+                      setShow("todo");
+                      setPerson("todos");
+                      setStatusFilter("todos");
+                    }}
+                    className="text-xs text-azul hover:underline"
+                  >
+                    Quitar estos filtros
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
         <div className="ml-auto flex rounded-full border border-ink/15 p-0.5">
           {(["calendario", "lista"] as const).map((v) => (
             <button
@@ -273,6 +358,11 @@ function Calendario() {
             Publicaciones: {visiblePosts.length}
           </span>
         )}
+        {networkCounts.map((n) => (
+          <span key={n.value} className={`rounded-full border px-2.5 py-0.5 ${n.color}`}>
+            {n.label}: {n.n}
+          </span>
+        ))}
         {typeCounts.map((t) => (
           <span key={t.value} className={`rounded-full border border-dashed px-2.5 py-0.5 ${t.color}`}>
             {t.label}: {t.n}
@@ -332,12 +422,15 @@ function Calendario() {
                             key={p.id}
                             onClick={() => setEditing({ post: p })}
                             className={`block w-full truncate rounded-sm border px-1.5 py-0.5 text-left text-[11px] ${
-                              findOption(POST_STATUSES, p.status).color
+                              findOption(NETWORKS, p.network).color
                             }`}
-                            title={`${p.title} · ${labelOf(POST_STATUSES, p.status)}`}
+                            title={`${labelOf(NETWORKS, p.network)}: ${p.title} · ${labelOf(POST_STATUSES, p.status)}`}
                           >
                             {clientFilter === "todos" && <b>{clientById.get(p.clientId)?.name ?? "?"}: </b>}
-                            {labelOf(NETWORKS, p.network).slice(0, 2)} · {p.title}
+                            {p.title}
+                            <span className="block truncate text-[10px] opacity-80">
+                              {labelOf(POST_STATUSES, p.status)}
+                            </span>
                           </button>
                         ))}
                     </div>
@@ -347,11 +440,12 @@ function Calendario() {
             ))}
           </div>
           <p className="mt-2 text-xs text-ink/40">
-            Borde punteado = actividad del equipo · borde sólido = publicación.
+            Color fuerte = red social · color claro = actividad sin red · borde punteado = actividad del equipo · borde
+            sólido = publicación.
           </p>
         </div>
       ) : rows.length === 0 ? (
-        <Empty>No hay nada este mes.</Empty>
+        <Empty>{networkFilter === "todas" ? "No hay nada este mes." : "No hay nada de esa red este mes."}</Empty>
       ) : (
         <div className="mt-4 divide-y divide-ink/10 rounded-sm border border-ink/10 bg-card">
           {rows.map((r) =>
@@ -384,6 +478,7 @@ function Calendario() {
                 <span className="w-24 font-mono text-xs text-ink/50">
                   {r.date.slice(8)}/{r.date.slice(5, 7)} {r.time}
                 </span>
+                {networkOf(r.task!) && <Badge option={findOption(NETWORKS, networkOf(r.task!))} />}
                 <Badge option={findOption(TASK_TYPES, r.task!.type ?? "otro")} />
                 <span className="min-w-0 flex-1">
                   <span className="font-medium text-ink">{r.task!.title}</span>
@@ -431,6 +526,7 @@ function Calendario() {
         <PostModal
           post={editing.post}
           defaultDate={editing.date ?? today}
+          defaultNetwork={defaultNetwork}
           defaultClientId={clientFilter !== "todos" ? clientFilter : clients[0]?.id ?? ""}
           clients={clients}
           members={session.canAssign ? members : []}
@@ -447,6 +543,7 @@ function Calendario() {
           defaults={{
             dueDate: editingTask.date,
             clientId: clientFilter !== "todos" ? clientFilter : undefined,
+            network: defaultNetwork,
           }}
           members={members}
           clients={clients}
@@ -460,6 +557,7 @@ function Calendario() {
       {viewingTask && (
         <TaskDetails
           task={viewingTask}
+          network={networkOf(viewingTask)}
           member={memberById.get(viewingTask.assigneeId)}
           client={viewingTask.clientId ? clientById.get(viewingTask.clientId) : undefined}
           onClose={() => setViewingTask(null)}
@@ -473,6 +571,7 @@ function PostModal({
   members,
   post,
   defaultDate,
+  defaultNetwork = "instagram",
   defaultClientId,
   clients,
   onClose,
@@ -480,6 +579,7 @@ function PostModal({
 }: {
   post?: ContentPost;
   defaultDate: string;
+  defaultNetwork?: string;
   defaultClientId: string;
   clients: Client[];
   members: TeamMember[];
@@ -492,7 +592,7 @@ function PostModal({
   const [clientId, setClientId] = useState(post?.clientId ?? defaultClientId);
   const [date, setDate] = useState(post?.date ?? defaultDate);
   const [time, setTime] = useState(post?.time ?? "");
-  const [network, setNetwork] = useState(post?.network ?? "instagram");
+  const [network, setNetwork] = useState(post?.network ?? defaultNetwork);
   const [format, setFormat] = useState(post?.format ?? "Post");
   const [title, setTitle] = useState(post?.title ?? "");
   const [copy, setCopy] = useState(post?.copy ?? "");

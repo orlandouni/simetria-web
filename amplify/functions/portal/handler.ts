@@ -14,8 +14,8 @@ const s3 = new S3Client({});
 
 type Args = { action?: string; id?: string | null; text?: string | null; extra?: string | null };
 // Solo los campos del cliente que el portal necesita (los de dinero no se piden)
-const CLIENT_FIELDS = ["id", "name", "contactName", "plan"] as const;
-type Client = { id: string; name: string; contactName?: string | null; plan?: string | null };
+const CLIENT_FIELDS = ["id", "name", "contactName", "plan", "postsPerMonth"] as const;
+type Client = { id: string; name: string; contactName?: string | null; plan?: string | null; postsPerMonth?: number | null };
 
 class PortalError extends Error {}
 
@@ -83,7 +83,7 @@ function today(): string {
 }
 
 async function getData(client: Client) {
-  const [posts, payments, projects, tickets, galleries] = await Promise.all([
+  const [posts, payments, projects, tickets, galleries, reports, reportFiles, contracts] = await Promise.all([
     listAll((nextToken) =>
       db.models.ContentPost.list({ filter: { clientId: { eq: client.id } }, nextToken })
     ),
@@ -99,6 +99,11 @@ async function getData(client: Client) {
     listAll((nextToken) =>
       db.models.PhotoGallery.list({ filter: { clientId: { eq: client.id } }, nextToken })
     ),
+    listAll((nextToken) =>
+      db.models.MonthlyReport.list({ filter: { clientId: { eq: client.id } }, nextToken })
+    ),
+    listAll((nextToken) => db.models.ReportFile.list({ filter: { clientId: { eq: client.id } }, nextToken })),
+    listAll((nextToken) => db.models.Contract.list({ filter: { clientId: { eq: client.id } }, nextToken })),
   ]);
 
   const t = today();
@@ -193,9 +198,64 @@ async function getData(client: Client) {
           };
         })
     ),
+    // Reportes capturados en el panel (solo los que el equipo mostró)
+    reports: reports
+      .filter((r) => r.visibleToClient === true)
+      .map((r) => {
+        const monthPosts = posts.filter((p) => p.date.startsWith(r.month));
+        const published = monthPosts.filter((p) => p.status === "publicado");
+        const publishedByNetwork: Record<string, number> = {};
+        for (const p of published) publishedByNetwork[p.network] = (publishedByNetwork[p.network] ?? 0) + 1;
+        return {
+          id: r.id,
+          month: r.month,
+          metrics: (r.metrics ?? []).filter(Boolean),
+          highlights: r.highlights,
+          recommendations: r.recommendations,
+          published: published.length,
+          planned: client.postsPerMonth ?? monthPosts.length,
+          publishedByNetwork,
+        };
+      }),
+    // Reportes en PDF, con links temporales para verlos y descargarlos
+    reportFiles: await Promise.all(
+      reportFiles
+        .filter((f) => f.visibleToClient !== false && f.path.startsWith(`reportes/${client.id}/`))
+        .map(async (f) => ({
+          id: f.id,
+          month: f.month,
+          title: f.title,
+          size: f.size,
+          url: await signed(f.path),
+          download: await signedDownload(f.path, f.fileName),
+        }))
+    ),
+    contracts: await Promise.all(
+      contracts
+        .filter((c) => CONTRACT_VISIBLE.includes(c.status))
+        .sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))
+        .map(async (c) => ({
+          id: c.id,
+          number: c.number,
+          title: c.title,
+          source: c.source,
+          status: c.status,
+          date: c.date,
+          startDate: c.startDate,
+          endDate: c.endDate,
+          body: c.source === "formato" ? c.body : null,
+          signerName: c.signerName,
+          fileUrl: c.filePath ? await signedDownload(c.filePath, c.fileName || "contrato.pdf") : null,
+          signedUrl: c.signedPath ? await signedDownload(c.signedPath, c.signedName || "contrato-firmado.pdf") : null,
+          signedName: c.signedName,
+        }))
+    ),
     paymentInfo: process.env.PAYMENT_INFO ?? "",
   };
 }
+
+// Los borradores y cancelados no se muestran al cliente
+const CONTRACT_VISIBLE = ["enviado", "firma_recibida", "firmado"];
 
 type Photo = {
   path: string;
@@ -205,6 +265,9 @@ type Photo = {
   selected?: boolean | null;
   comment?: string | null;
 };
+
+/** Las fotos nuevas solo tienen versión ligera (JPG); las originales van en Drive. */
+const isLight = (p: Photo) => p.path.includes("/previews/");
 
 async function ownedGallery(client: Client, id?: string | null) {
   if (!id) throw new PortalError("Falta la galería");
@@ -236,7 +299,9 @@ async function getGallery(client: Client, id: string) {
         selected: !!p.selected,
         comment: p.comment,
         preview: await signed(p.previewPath || p.path),
-        download: await signedDownload(p.path, p.name),
+        light: isLight(p),
+        // La ligera siempre es JPG, aunque la original fuera PNG u otro formato
+        download: await signedDownload(p.path, isLight(p) ? `${p.name.replace(/\.[^.]+$/, "")}.jpg` : p.name),
       }))
     ),
   };
@@ -308,6 +373,29 @@ async function doAction(sub: string, name: string, args: Args) {
         receiptPath: path,
         receiptNote: (args.text ?? "").trim() || null,
         receiptAt: now,
+      });
+      return { ok: true };
+    }
+    // Copia firmada del contrato. id = contrato, extra = ruta en S3, text = nombre del archivo
+    case "attachSignedContract": {
+      if (!args.id) throw new PortalError("Falta el contrato");
+      const { data: contract } = await db.models.Contract.get({ id: args.id });
+      if (!contract || contract.clientId !== client.id || !CONTRACT_VISIBLE.includes(contract.status)) {
+        throw new PortalError("Contrato no encontrado");
+      }
+      if (contract.status === "firmado") throw new PortalError("Este contrato ya está firmado");
+      const path = (args.extra ?? "").trim();
+      // La ruta lleva el id del contrato para que nadie pueda ligar el archivo de otro cliente
+      const parts = path.split("/");
+      if (parts.length !== 5 || parts[0] !== "portal" || parts[2] !== "contratos" || parts[3] !== contract.id) {
+        throw new PortalError("Archivo inválido");
+      }
+      await db.models.Contract.update({
+        id: contract.id,
+        status: "firma_recibida",
+        signedPath: path,
+        signedName: (args.text ?? "").trim().slice(0, 200) || "contrato-firmado.pdf",
+        signedAt: now,
       });
       return { ok: true };
     }

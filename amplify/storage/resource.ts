@@ -21,7 +21,16 @@ export const storage = defineStorage({
       allow.groups([...ADMINS, "fotografo"]).to(["read", "write", "delete"]),
       allow.groups(["community", "creador"]).to(["read"]),
     ],
-    // Comprobantes de pago que suben los clientes desde su portal
+    // Reportes en PDF por cliente (reportes/{clientId}/...). El cliente no lee
+    // directo: el portal le da links temporales solo de los suyos.
+    "reportes/*": [
+      allow.groups([...ADMINS, "community"]).to(["read", "write", "delete"]),
+      allow.groups(["creador", "fotografo"]).to(["read"]),
+    ],
+    // Contratos que sube el equipo. El cliente no lee directo: el portal le da
+    // links temporales solo de los suyos.
+    "contratos/*": [allow.groups(ADMINS).to(["read", "write", "delete"])],
+    // Comprobantes de pago y contratos firmados que suben los clientes desde su portal
     "portal/{entity_id}/*": [
       allow.entity("identity").to(["read", "write"]),
       allow.groups(ADMINS).to(["read", "delete"]),

@@ -204,11 +204,15 @@ export default function AdminHome() {
           hint={`${overdue.length} cobro(s) atrasados`}
         />
         <Stat label="Ingreso mensual recurrente" value={money(mrr)} hint={`${active.length} clientes activos`} />
-        <Stat
-          label="Tareas por revisar"
-          value={toReview.length}
-          hint={`${newLeads.length} leads nuevos sin contactar`}
-        />
+        {session.canAssign ? (
+          <Stat
+            label="Tareas por revisar"
+            value={toReview.length}
+            hint={`${newLeads.length} leads nuevos sin contactar`}
+          />
+        ) : (
+          <Stat label="Leads nuevos" value={newLeads.length} hint="Sin contactar" />
+        )}
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -263,27 +267,29 @@ export default function AdminHome() {
           )}
         </Card>
 
-        <Card>
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold">Tareas por revisar</h2>
-            <Link href="/admin/tareas" className="text-xs text-azul hover:underline">
-              Ver tareas →
-            </Link>
-          </div>
-          {toReview.length === 0 ? (
-            <Empty>Nada por revisar.</Empty>
-          ) : (
-            <ul className="mt-3 divide-y divide-ink/10">
-              {toReview.slice(0, 8).map((t) => (
-                <li key={t.id} className="py-2 text-sm">
-                  <b>{t.title}</b>
-                  {t.extra && <span className="ml-2 text-xs text-azul">Extra</span>}
-                  {t.clientId && <span className="text-ink/50"> · {clientName(t.clientId)}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        {session.canAssign && (
+          <Card>
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold">Tareas por revisar</h2>
+              <Link href="/admin/tareas" className="text-xs text-azul hover:underline">
+                Ver tareas →
+              </Link>
+            </div>
+            {toReview.length === 0 ? (
+              <Empty>Nada por revisar.</Empty>
+            ) : (
+              <ul className="mt-3 divide-y divide-ink/10">
+                {toReview.slice(0, 8).map((t) => (
+                  <li key={t.id} className="py-2 text-sm">
+                    <b>{t.title}</b>
+                    {t.extra && <span className="ml-2 text-xs text-azul">Extra</span>}
+                    {t.clientId && <span className="text-ink/50"> · {clientName(t.clientId)}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        )}
 
         {upcoming}
 

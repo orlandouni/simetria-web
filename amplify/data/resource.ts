@@ -10,16 +10,16 @@ import { taskReminder } from "../functions/task-reminder/resource";
  *
  * Seguridad por grupos de Cognito:
  *  - admin y desarrollador: todo.
- *  - disenador: todo, menos asignarle tareas a otra persona (solo a sí misma).
+ *  - disenador: todo, menos las tareas: ve las de todos, pero solo crea y avanza las suyas.
  *  - community (community manager): calendario, reportes y ver clientes.
- *  - creador (creador de contenido), fotografo: calendario y ver clientes.
+ *  - creador (creador de contenido), fotografo: calendario, ver clientes y ver reportes.
  *  - fotografo además maneja los fotoshoots y el portafolio del sitio.
  * El dinero (cobros, cotizaciones, mensualidades) y los leads son solo de admin, desarrollador y disenador.
  * El público (api key) solo puede leer el portafolio y enviar mensajes de contacto.
  */
 // Grupos con acceso total
 const ADMINS = ["admin", "desarrollador", "disenador"];
-// De los anteriores, los que pueden asignarle tareas a cualquier persona
+// De los anteriores, los que mandan en las tareas de cualquier persona (asignar, editar, aprobar, borrar)
 const ASSIGNERS = ["admin", "desarrollador"];
 // Grupos del equipo (además de los de acceso total)
 const TEAM = ["community", "creador", "fotografo"];
@@ -67,6 +67,10 @@ const schema = a
       contactName: a.string(),
       email: a.string(),
       phone: a.string(),
+      // Datos legales para los contratos
+      legalName: a.string().authorization((allow) => [allow.groups(ADMINS)]), // razón social o nombre completo
+      taxId: a.string().authorization((allow) => [allow.groups(ADMINS)]), // RFC
+      address: a.string().authorization((allow) => [allow.groups(ADMINS)]), // domicilio
       industry: a.string(),
       instagram: a.string(),
       tiktok: a.string(),
@@ -130,8 +134,30 @@ const schema = a
       metrics: a.ref("NetworkMetrics").array(),
       highlights: a.string(), // lo mejor del mes
       recommendations: a.string(), // siguientes pasos
+      visibleToClient: a.boolean(), // se muestra en el portal del cliente (vacío = no)
     })
-    .authorization((allow) => [allow.groups([...ADMINS, "community"])]),
+    .authorization((allow) => [
+      allow.groups([...ADMINS, "community"]),
+      allow.groups(["creador", "fotografo"]).to(["read"]),
+    ]),
+
+  // Reportes en PDF que sube el equipo. El archivo vive en S3 bajo
+  // reportes/{clientId}/ y el cliente lo abre con links temporales del portal.
+  ReportFile: a
+    .model({
+      clientId: a.id().required(),
+      month: a.string().required(), // "2026-12", mes que cubre el reporte
+      title: a.string().required(),
+      path: a.string().required(),
+      fileName: a.string().required(),
+      size: a.integer(),
+      uploadedBy: a.string(), // nombre de quien lo subió
+      visibleToClient: a.boolean(), // se muestra en el portal del cliente (vacío = sí)
+    })
+    .authorization((allow) => [
+      allow.groups([...ADMINS, "community"]),
+      allow.groups(["creador", "fotografo"]).to(["read"]),
+    ]),
 
   // ---------- Equipo ----------
   // Perfil de cada persona del equipo. Lo crea la propia persona la primera
@@ -152,8 +178,8 @@ const schema = a
       allow.groups(TEAM).to(["read"]),
     ]),
 
-  // Tareas asignadas a una persona. Solo esa persona (y los de acceso total) puede
-  // cambiarlas: la persona la avanza hasta "revision" y ellos la aprueban o la regresan.
+  // Tareas asignadas a una persona. Solo esa persona (y ASSIGNERS) puede
+  // cambiarlas: la persona la avanza hasta "revision" y ASSIGNERS la aprueba o la regresa.
   // Cada quien también puede crearse tareas "extra" para sí mismo.
   // Solo ASSIGNERS decide de quién es una tarea: los campos assigneeId y
   // assigneeOwner tienen sus propias reglas para que nadie más pueda pasársela a otro.
@@ -169,8 +195,7 @@ const schema = a
         .authorization((allow) => [
           allow.groups(ASSIGNERS),
           allow.ownerDefinedIn("assigneeOwner").to(["create", "read"]),
-          allow.group("disenador").to(["read", "delete"]),
-          allow.groups(TEAM).to(["read"]),
+          allow.groups([...TEAM, "disenador"]).to(["read"]),
         ]),
       assigneeOwner: a
         .string()
@@ -178,10 +203,10 @@ const schema = a
         .authorization((allow) => [
           allow.groups(ASSIGNERS),
           allow.ownerDefinedIn("assigneeOwner").to(["create", "read"]),
-          allow.group("disenador").to(["read", "delete"]),
-          allow.groups(TEAM).to(["read"]),
+          allow.groups([...TEAM, "disenador"]).to(["read"]),
         ]),
       type: a.string(), // publicacion | fotoshoot | contenido | web | diseno | reunion | otro
+      network: a.string(), // instagram | tiktok | facebook | otro (vacío = la de su publicación, o ninguna)
       dueDate: a.date(), // día de entrega o día de la actividad
       startTime: a.string(), // "10:00" (fotoshoots, reuniones)
       endTime: a.string(),
@@ -199,13 +224,11 @@ const schema = a
     })
     .authorization((allow) => [
       allow.groups(ASSIGNERS),
-      // Edita, aprueba, regresa y elimina cualquier tarea, pero no la crea para otros
-      allow.group("disenador").to(["read", "update", "delete"]),
       // La persona puede crearse tareas extra, pero solo asignadas a sí misma.
       // "delete" aquí solo le deja vaciar campos (ej. entregar sin nota): borrar la
       // tarea exige "delete" en todos los campos y no lo tiene en assigneeId/assigneeOwner.
       allow.ownerDefinedIn("assigneeOwner").to(["create", "read", "update", "delete"]),
-      allow.groups(TEAM).to(["read"]),
+      allow.groups([...TEAM, "disenador"]).to(["read"]),
     ]),
 
   // ---------- Proyectos web y soporte ----------
@@ -235,7 +258,13 @@ const schema = a
 
   Ticket: a
     .model({
-      clientId: a.id().required(),
+      // Al equipo se le da "delete" en el modelo solo para que pueda vaciar campos
+      // (ej. resolvedAt al reabrir). Borrar el ticket exige "delete" en todos los
+      // campos, y aquí no lo tiene.
+      clientId: a
+        .id()
+        .required()
+        .authorization((allow) => [allow.groups(ADMINS), allow.groups(TEAM).to(["read", "update"])]),
       projectId: a.id(),
       title: a.string().required(),
       description: a.string(),
@@ -247,11 +276,12 @@ const schema = a
       comments: a.ref("TicketComment").array(),
       resolvedAt: a.datetime(),
     })
-    .authorization((allow) => [allow.groups(ADMINS), allow.groups(TEAM).to(["read", "update"])]),
+    .authorization((allow) => [allow.groups(ADMINS), allow.groups(TEAM).to(["read", "update", "delete"])]),
 
   // ---------- Entrega de fotoshoots ----------
-  // Cada foto vive en S3 bajo galerias/{clientId}/{galleryId}/. "path" es el
-  // original (lo que se descarga) y "previewPath" una versión ligera para verla.
+  // Cada foto vive en S3 bajo galerias/{clientId}/{galleryId}/. En las fotos nuevas
+  // "path" es la versión ligera (previews/) y la original va en Drive (downloadLink).
+  // En las viejas "path" es el original (originales/) y "previewPath" la ligera.
   GalleryPhoto: a.customType({
     path: a.string().required(),
     previewPath: a.string(),
@@ -263,7 +293,16 @@ const schema = a
 
   PhotoGallery: a
     .model({
-      clientId: a.id().required(),
+      // Fotógrafo tiene "delete" en el modelo solo para poder vaciar campos; como aquí
+      // le falta, no puede borrar la galería (mismo caso que Ticket).
+      clientId: a
+        .id()
+        .required()
+        .authorization((allow) => [
+          allow.groups(ADMINS),
+          allow.group("fotografo").to(["create", "read", "update"]),
+          allow.groups(["community", "creador"]).to(["read"]),
+        ]),
       title: a.string().required(), // "Fotoshoot producto diciembre"
       shootDate: a.date(),
       taskId: a.id(), // tarea del calendario del fotoshoot (opcional)
@@ -272,14 +311,14 @@ const schema = a
       status: a.string().required(),
       photos: a.ref("GalleryPhoto").array(),
       maxSelections: a.integer(), // cuántas fotos puede elegir el cliente (vacío = sin límite)
-      downloadLink: a.string(), // opcional: zip en Drive/WeTransfer
+      downloadLink: a.string(), // carpeta de Drive con las originales
       clientComment: a.string(),
       clientDecisionAt: a.datetime(),
       publishedAt: a.datetime(),
     })
     .authorization((allow) => [
       allow.groups(ADMINS),
-      allow.group("fotografo").to(["create", "read", "update"]),
+      allow.group("fotografo").to(["create", "read", "update", "delete"]),
       allow.groups(["community", "creador"]).to(["read"]),
     ]),
 
@@ -379,6 +418,43 @@ const schema = a
     })
     .authorization((allow) => [allow.groups(ADMINS)]),
 
+  // ---------- Contratos (solo acceso total) ----------
+  // Texto base con datos entre llaves dobles, ej. {{cliente}} (ver src/lib/admin/contracts.ts)
+  ContractTemplate: a
+    .model({
+      name: a.string().required(),
+      body: a.string().required(),
+    })
+    .authorization((allow) => [allow.groups(ADMINS)]),
+
+  // Mientras es borrador, el formato se llena en pantalla con los datos actuales del
+  // cliente. Al compartirlo se guarda el texto final en "body" y ya no cambia solo.
+  Contract: a
+    .model({
+      clientId: a.id().required(),
+      number: a.string().required(), // CTR-2026-001
+      title: a.string().required(),
+      source: a.string().required(), // formato | archivo
+      // borrador (solo equipo) | enviado | firma_recibida (la subió el cliente) | firmado | cancelado
+      status: a.string().required(),
+      date: a.date().required(),
+      startDate: a.date(),
+      endDate: a.date(),
+      quoteId: a.id(), // cotización de donde salen servicios y precios
+      packageIds: a.string().array(), // o paquetes del catálogo
+      template: a.string(), // formato: texto con los datos entre llaves
+      body: a.string(), // formato: texto final que ve el cliente
+      signerName: a.string(), // quien firma por el cliente
+      filePath: a.string(), // archivo: S3 contratos/{clientId}/...
+      fileName: a.string(),
+      signedPath: a.string(), // copia firmada (contratos/... del equipo o portal/... del cliente)
+      signedName: a.string(),
+      signedAt: a.datetime(),
+      sharedAt: a.datetime(),
+      notes: a.string(), // internas, el cliente no las ve
+    })
+    .authorization((allow) => [allow.groups(ADMINS)]),
+
   // ---------- Portal del cliente ----------
   // Los clientes (grupo "cliente") no leen las tablas directamente: todo pasa
   // por la función "portal", que revisa a qué cliente pertenece el usuario y
@@ -412,7 +488,7 @@ const schema = a
     .mutation()
     .arguments({
       // link | approvePost | requestChanges | attachReceipt | createTicket | commentTicket
-      // | selectPhoto | approveGallery | galleryChanges
+      // | selectPhoto | approveGallery | galleryChanges | attachSignedContract
       action: a.string().required(),
       id: a.string(),
       text: a.string(),

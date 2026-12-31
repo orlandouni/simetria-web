@@ -22,11 +22,13 @@ export const POST_STATUSES: Option[] = [
   { value: "publicado", label: "Publicado", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
 ];
 
+// Colores fuertes a propósito: en el calendario distinguen la red de los tipos de
+// actividad (TASK_TYPES), que van en tonos claros.
 export const NETWORKS: Option[] = [
-  { value: "instagram", label: "Instagram", color: "bg-pink-50 text-pink-700 border-pink-300" },
+  { value: "instagram", label: "Instagram", color: "bg-pink-600 text-white border-pink-600" },
   { value: "tiktok", label: "TikTok", color: "bg-ink text-paper border-ink" },
-  { value: "facebook", label: "Facebook", color: "bg-blue-50 text-blue-700 border-blue-300" },
-  { value: "otro", label: "Otra", color: "bg-ink/5 text-ink/60 border-ink/15" },
+  { value: "facebook", label: "Facebook", color: "bg-blue-600 text-white border-blue-600" },
+  { value: "otro", label: "Otra", color: "bg-teal-700 text-white border-teal-700" },
 ];
 
 export const POST_FORMATS = ["Post", "Carrusel", "Reel", "Historia", "Video"];
@@ -96,7 +98,7 @@ export const ROLES: Option[] = [
 ];
 /** Grupos con acceso total. Si alguien está en varios, se muestra el primero. */
 export const ADMIN_GROUPS = ["desarrollador", "admin", "disenador"];
-/** De los anteriores, los que pueden asignarle tareas a otra persona. */
+/** De los anteriores, los que manejan las tareas de otros (asignar, editar, aprobar, borrar). */
 export const ASSIGN_GROUPS = ["desarrollador", "admin"];
 export const TEAM_GROUPS = ROLES.map((r) => r.value);
 

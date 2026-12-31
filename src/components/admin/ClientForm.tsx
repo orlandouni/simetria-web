@@ -10,6 +10,9 @@ export type ClientDraft = {
   contactName: string;
   email: string;
   phone: string;
+  legalName: string;
+  taxId: string;
+  address: string;
   industry: string;
   instagram: string;
   tiktok: string;
@@ -32,6 +35,9 @@ export function emptyClientDraft(): ClientDraft {
     contactName: "",
     email: "",
     phone: "",
+    legalName: "",
+    taxId: "",
+    address: "",
     industry: "",
     instagram: "",
     tiktok: "",
@@ -55,6 +61,9 @@ export function draftFromClient(c: Client): ClientDraft {
     contactName: c.contactName ?? "",
     email: c.email ?? "",
     phone: c.phone ?? "",
+    legalName: c.legalName ?? "",
+    taxId: c.taxId ?? "",
+    address: c.address ?? "",
     industry: c.industry ?? "",
     instagram: c.instagram ?? "",
     tiktok: c.tiktok ?? "",
@@ -108,6 +117,9 @@ export default function ClientForm({
       contactName: orNull(d.contactName),
       email: orNull(d.email),
       phone: orNull(d.phone),
+      legalName: orNull(d.legalName),
+      taxId: orNull(d.taxId.toUpperCase()),
+      address: orNull(d.address),
       industry: orNull(d.industry),
       instagram: orNull(d.instagram.replace(/^@/, "")),
       tiktok: orNull(d.tiktok.replace(/^@/, "")),
@@ -159,6 +171,21 @@ export default function ClientForm({
         <Field label="Teléfono / WhatsApp">
           <input value={d.phone} onChange={(e) => set("phone", e.target.value)} className={inputClass} />
         </Field>
+      </div>
+
+      <div>
+        <p className="font-mono text-[11px] uppercase tracking-wider text-ink/50">Datos para el contrato</p>
+        <div className="mt-1 grid gap-4 sm:grid-cols-2">
+          <Field label="Razón social o nombre completo">
+            <input value={d.legalName} onChange={(e) => set("legalName", e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="RFC">
+            <input value={d.taxId} onChange={(e) => set("taxId", e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Domicilio" className="sm:col-span-2">
+            <input value={d.address} onChange={(e) => set("address", e.target.value)} className={inputClass} />
+          </Field>
+        </div>
       </div>
 
       <div>

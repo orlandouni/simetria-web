@@ -15,7 +15,7 @@ export type AdminSession = {
   role: string;
   /** Acceso total: grupo admin, desarrollador o disenador. */
   isAdmin: boolean;
-  /** Puede asignarle tareas a otra persona: grupo admin o desarrollador. */
+  /** Maneja las tareas de otros (asignar, editar, aprobar, regresar, borrar): grupo admin o desarrollador. */
   canAssign: boolean;
 };
 
@@ -40,13 +40,26 @@ export function isMyTask(
   return task.assigneeOwner === session.ownerKey || (!!session.memberId && task.assigneeId === session.memberId);
 }
 
+/** Las tareas ya completadas (y su comprobante) solo las ven admin, desarrollador y quien las hizo. */
+export function canSeeTask(
+  session: AdminSession,
+  task: { status: string; assigneeId: string; assigneeOwner: string }
+): boolean {
+  return session.canAssign || task.status !== "completada" || isMyTask(session, task);
+}
+
+/** Puede subir, capturar y borrar reportes. Creador y fotógrafo solo los ven. */
+export function canEditReports(session: AdminSession): boolean {
+  return session.isAdmin || session.groups.includes("community");
+}
+
 /** Qué secciones ve cada rol. */
 export function canSee(role: string, section: string): boolean {
   if (ADMIN_GROUPS.includes(role)) return true;
   const team: Record<string, string[]> = {
     community: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos", "reportes"],
-    creador: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos"],
-    fotografo: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos", "portafolio"],
+    creador: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos", "reportes"],
+    fotografo: ["resumen", "tareas", "clientes", "contenido", "fotoshoots", "proyectos", "reportes", "portafolio"],
   };
   return team[role]?.includes(section) ?? false;
 }

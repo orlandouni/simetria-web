@@ -15,7 +15,9 @@ import {
   labelOf,
   money,
 } from "@/lib/admin/constants";
+import PortalContracts, { type PortalContract } from "@/components/portal/PortalContracts";
 import { Badge, Button, Card, Empty, Field, Modal, inputClass } from "@/components/admin/ui";
+import PortalReports, { type PortalReport, type PortalReportFile } from "@/components/PortalReports";
 
 type PortalPost = {
   id: string;
@@ -75,6 +77,7 @@ type PortalPhoto = {
   comment?: string | null;
   preview?: string | null;
   download?: string | null;
+  light?: boolean; // solo versión ligera; la original está en Drive
 };
 type PortalGallery = {
   id: string;
@@ -96,10 +99,13 @@ type PortalData = {
   projects?: PortalProject[];
   tickets?: PortalTicket[];
   galleries?: PortalGallerySummary[];
+  reports?: PortalReport[];
+  reportFiles?: PortalReportFile[];
+  contracts?: PortalContract[];
   paymentInfo?: string;
 };
 
-type Tab = "aprobar" | "calendario" | "fotos" | "pagos" | "proyectos" | "soporte";
+type Tab = "aprobar" | "calendario" | "fotos" | "reportes" | "pagos" | "contratos" | "proyectos" | "soporte";
 
 function parse<T>(value: unknown): T {
   return (typeof value === "string" ? JSON.parse(value) : value) as T;
@@ -146,28 +152,34 @@ export default function PortalPage() {
   const openTickets = (data.tickets ?? []).filter((t) => t.status !== "resuelto");
   const galleriesPending = (data.galleries ?? []).filter((g) => g.status === "publicada").length;
 
+  const contractsPending = (data.contracts ?? []).filter((c) => c.status === "enviado").length;
+
   const tabs: [Tab, string][] = [
     ["aprobar", `Por aprobar (${data.toApprove?.length ?? 0})`],
     ["calendario", "Próximas publicaciones"],
     ...((data.galleries?.length ?? 0) > 0
       ? ([["fotos", `Fotos${galleriesPending ? ` (${galleriesPending})` : ""}`]] as [Tab, string][])
       : []),
+    ["reportes", "Reportes"],
     ["pagos", `Pagos${pendingPay.length ? ` (${pendingPay.length})` : ""}`],
+    ...((data.contracts?.length ?? 0) > 0
+      ? ([["contratos", `Contratos${contractsPending ? ` (${contractsPending})` : ""}`]] as [Tab, string][])
+      : []),
     ...((data.projects?.length ?? 0) > 0 ? ([["proyectos", "Proyectos"]] as [Tab, string][]) : []),
     ["soporte", `Soporte${openTickets.length ? ` (${openTickets.length})` : ""}`],
   ];
 
   return (
     <>
-      <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
+      <h1 className="font-display text-3xl font-bold tracking-tight text-ink print:hidden">
         Hola{data.client?.contactName ? `, ${data.client.contactName.split(" ")[0]}` : ""}
       </h1>
-      <p className="mt-1 text-sm text-ink/60">
+      <p className="mt-1 text-sm text-ink/60 print:hidden">
         {data.client?.name}
         {data.client?.plan ? ` · ${data.client.plan}` : ""}
       </p>
 
-      <div className="mt-6 flex flex-wrap gap-2">
+      <div className="mt-6 flex flex-wrap gap-2 print:hidden">
         {tabs.map(([v, label]) => (
           <button
             key={v}
@@ -185,7 +197,15 @@ export default function PortalPage() {
         {tab === "aprobar" && <ToApprove posts={data.toApprove ?? []} onDone={load} />}
         {tab === "calendario" && <Upcoming posts={data.upcoming ?? []} />}
         {tab === "fotos" && <Galleries galleries={data.galleries ?? []} onDone={load} />}
+        {tab === "reportes" && (
+          <PortalReports
+            clientName={data.client?.name ?? ""}
+            reports={data.reports ?? []}
+            files={data.reportFiles ?? []}
+          />
+        )}
         {tab === "pagos" && <Payments payments={data.payments ?? []} info={data.paymentInfo} onDone={load} />}
+        {tab === "contratos" && <PortalContracts contracts={data.contracts ?? []} action={action} onDone={load} />}
         {tab === "proyectos" && <Projects projects={data.projects ?? []} />}
         {tab === "soporte" && <Support tickets={data.tickets ?? []} onDone={load} />}
       </div>
@@ -713,6 +733,8 @@ function GalleryView({ id, onBack }: { id: string; onBack: () => void }) {
   const g = gallery;
   const locked = g.status === "aprobada";
   const chosen = g.photos.filter((p) => p.selected).length;
+  const hasLight = g.photos.some((p) => p.light);
+  const allLight = hasLight && g.photos.every((p) => p.light);
 
   async function toggle(p: PortalPhoto) {
     if (locked) return;
@@ -786,20 +808,41 @@ function GalleryView({ id, onBack }: { id: string; onBack: () => void }) {
         )}
       </Card>
 
+      {hasLight && (
+        <Card className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+          <span className="flex-1 text-ink/70">
+            {allLight ? "Las fotos" : "Algunas fotos"} que ves y descargas aquí son una versión ligera.{" "}
+            {g.downloadLink
+              ? "Las originales, en tamaño completo, están en Drive."
+              : "Las originales, en tamaño completo, te las compartiremos por Drive."}
+          </span>
+          {g.downloadLink && (
+            <a
+              href={g.downloadLink}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1 rounded-full bg-azul px-4 py-2 font-mono text-xs uppercase tracking-wider text-paper"
+            >
+              <ExternalLink size={14} /> Descargar originales
+            </a>
+          )}
+        </Card>
+      )}
+
       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
         <Button variant="ghost" className="px-3 py-1" onClick={() => downloadAll(false)} disabled={!!downloading}>
           <span className="flex items-center gap-1">
-            <Download size={13} /> Descargar todas
+            <Download size={13} /> Descargar todas{allLight && " (ligeras)"}
           </span>
         </Button>
         {chosen > 0 && (
           <Button variant="ghost" className="px-3 py-1" onClick={() => downloadAll(true)} disabled={!!downloading}>
             <span className="flex items-center gap-1">
-              <Download size={13} /> Descargar elegidas ({chosen})
+              <Download size={13} /> Descargar elegidas{allLight && " ligeras"} ({chosen})
             </span>
           </Button>
         )}
-        {g.downloadLink && (
+        {g.downloadLink && !hasLight && (
           <a href={g.downloadLink} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-azul hover:underline">
             <ExternalLink size={14} /> Descarga completa (zip)
           </a>
@@ -832,7 +875,7 @@ function GalleryView({ id, onBack }: { id: string; onBack: () => void }) {
               <a
                 href={p.download}
                 download={p.name}
-                aria-label="Descargar"
+                aria-label={p.light ? "Descargar versión ligera" : "Descargar"}
                 className="absolute bottom-2 right-2 rounded-full bg-paper/90 p-2 text-ink/70 shadow hover:text-ink"
               >
                 <Download size={14} />
@@ -889,7 +932,7 @@ function GalleryView({ id, onBack }: { id: string; onBack: () => void }) {
                 download={g.photos[viewer].name}
                 className="rounded-full bg-paper px-4 py-2 font-mono text-xs uppercase tracking-wider text-ink"
               >
-                Descargar
+                {g.photos[viewer].light ? "Descargar ligera" : "Descargar"}
               </a>
             )}
           </div>
