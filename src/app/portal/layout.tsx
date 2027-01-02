@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { getCurrentUser, signOut } from "aws-amplify/auth";
 import { LogOut } from "lucide-react";
 import "@/lib/amplifyClient";
+import { rememberPath } from "@/lib/admin/nextPath";
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -16,7 +17,10 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     if (isLogin) return;
     getCurrentUser()
       .then(() => setReady(true))
-      .catch(() => router.replace("/portal/login"));
+      .catch(() => {
+        rememberPath(); // para abrir el contrato del correo después de entrar
+        router.replace("/portal/login");
+      });
   }, [isLogin, router]);
 
   if (isLogin) return <>{children}</>;

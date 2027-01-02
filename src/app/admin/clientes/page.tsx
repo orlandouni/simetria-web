@@ -55,7 +55,7 @@ export default function ClientesPage() {
     )
       return;
     try {
-      const [posts, reports, reportFiles] = await Promise.all([
+      const [posts, reports, reportFiles, activityReports] = await Promise.all([
         listAll((nextToken) =>
           adminClient.models.ContentPost.list({ filter: { clientId: { eq: c.id } }, nextToken })
         ),
@@ -65,10 +65,16 @@ export default function ClientesPage() {
         listAll((nextToken) =>
           adminClient.models.ReportFile.list({ filter: { clientId: { eq: c.id } }, nextToken })
         ),
+        session.canAssign
+          ? listAll((nextToken) =>
+              adminClient.models.ActivityReport.list({ filter: { clientId: { eq: c.id } }, nextToken })
+            )
+          : [],
       ]);
       await Promise.all([
         ...posts.map((p) => adminClient.models.ContentPost.delete({ id: p.id })),
         ...reports.map((r) => adminClient.models.MonthlyReport.delete({ id: r.id })),
+        ...activityReports.map((r) => adminClient.models.ActivityReport.delete({ id: r.id })),
         ...reportFiles.map(async (f) => {
           await adminClient.models.ReportFile.delete({ id: f.id });
           await remove({ path: f.path }).catch(() => {});

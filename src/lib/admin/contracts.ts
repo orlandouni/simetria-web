@@ -5,7 +5,7 @@ import { totals } from "@/lib/admin/quotes";
 export const CONTRACT_STATUSES: Option[] = [
   { value: "borrador", label: "Borrador (solo equipo)", color: "bg-ink/5 text-ink/60 border-ink/15" },
   { value: "enviado", label: "Esperando firma", color: "bg-azul/10 text-azul border-azul/30" },
-  { value: "firma_recibida", label: "Firma por revisar", color: "bg-violet-50 text-violet-700 border-violet-300" },
+  { value: "firma_recibida", label: "Falta cerrar: firmó el cliente", color: "bg-violet-50 text-violet-700 border-violet-300" },
   { value: "firmado", label: "Firmado", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
   { value: "cancelado", label: "Cancelado", color: "bg-ink/5 text-ink/40 border-ink/15" },
 ];
@@ -212,6 +212,10 @@ Para resolver cualquier controversia, las partes se someten a las leyes y tribun
 ## Novena. Avisos
 
 Los avisos a El Cliente se enviarán a {{correo}} y al teléfono {{telefono}}. Los avisos a La Agencia se enviarán a [correo de la agencia].
+
+## Décima. Firma electrónica
+
+Las partes aceptan firmar este contrato por medios electrónicos en el portal de La Agencia y reconocen que esa firma las obliga igual que la autógrafa.
 
 Leído el contrato, las partes lo firman el {{fecha}}.
 `;

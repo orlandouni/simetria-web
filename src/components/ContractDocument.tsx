@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+export type ShownSignature = { name: string; image: string; at: string };
+
 /**
  * Contrato listo para leer o imprimir. El texto usa marcas sencillas:
  * "# " título, "## " cláusula y "- " lista.
@@ -8,10 +10,17 @@ export default function ContractDocument({
   number,
   body,
   signerName,
+  clientSignature,
+  agencySignature,
+  onSignHere,
 }: {
   number: string;
   body: string;
   signerName?: string | null;
+  clientSignature?: ShownSignature | null;
+  agencySignature?: ShownSignature | null;
+  /** Pone la marca "Firma aquí" en el lugar de quien falta por firmar. */
+  onSignHere?: { side: "client" | "agency"; sign: () => void };
 }) {
   const blocks: ReactNode[] = [];
   let list: string[] = [];
@@ -75,15 +84,51 @@ export default function ContractDocument({
       </header>
       <div className="break-words">{blocks}</div>
       <section className="mt-20 grid break-inside-avoid grid-cols-2 gap-10 text-center">
-        <div className="border-t border-ink pt-2">
-          <p className="font-medium">Por La Agencia</p>
-          <p className="text-xs text-ink/60">Simetría</p>
-        </div>
-        <div className="border-t border-ink pt-2">
-          <p className="font-medium">Por El Cliente</p>
-          <p className="text-xs text-ink/60">{signerName}</p>
-        </div>
+        <SignatureLine label="Por La Agencia" name="Simetría" signature={agencySignature}
+          onSign={onSignHere?.side === "agency" ? onSignHere.sign : undefined}
+        />
+        <SignatureLine label="Por El Cliente" name={signerName} signature={clientSignature}
+          onSign={onSignHere?.side === "client" ? onSignHere.sign : undefined}
+        />
       </section>
     </article>
+  );
+}
+
+function SignatureLine({
+  label,
+  name,
+  signature,
+  onSign,
+}: {
+  label: string;
+  name?: string | null;
+  signature?: ShownSignature | null;
+  onSign?: () => void;
+}) {
+  return (
+    <div className="flex flex-col justify-end">
+      {signature && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={signature.image} alt={`Firma de ${signature.name}`} className="mx-auto h-16 object-contain" />
+      )}
+      {onSign && !signature && (
+        <button
+          id="firma-aqui"
+          type="button"
+          onClick={onSign}
+          className="mx-auto mb-2 rounded-sm border-2 border-amber-400 bg-amber-100 px-4 py-2 text-sm font-bold text-amber-900 hover:bg-amber-200 print:hidden"
+        >
+          Firma aquí
+        </button>
+      )}
+      <div className="border-t border-ink pt-2">
+        <p className="font-medium">{label}</p>
+        <p className="text-xs text-ink/60">{signature?.name ?? name}</p>
+        {signature && (
+          <p className="text-[10px] text-ink/50">Firmado el {new Date(signature.at).toLocaleString("es-MX")}</p>
+        )}
+      </div>
+    </div>
   );
 }

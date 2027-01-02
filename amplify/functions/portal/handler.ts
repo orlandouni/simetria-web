@@ -1,11 +1,14 @@
+import { createHash } from "node:crypto";
 import type { AppSyncIdentityCognito, AppSyncResolverEvent } from "aws-lambda";
 import { Amplify } from "aws-amplify";
 import { generateClient } from "aws-amplify/data";
 import { getAmplifyDataClientConfig } from "@aws-amplify/backend/function/runtime";
-import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "$amplify/env/portal";
 import type { Schema } from "../../data/resource";
+import { sendContractEmail, type ContractEmail } from "../shared/contractEmail";
+import { signedContractPdf, type Signature } from "./contractPdf";
 
 const { resourceConfig, libraryOptions } = await getAmplifyDataClientConfig(env);
 Amplify.configure(resourceConfig, libraryOptions);
@@ -13,6 +16,7 @@ const db = generateClient<Schema>();
 const s3 = new S3Client({});
 
 type Args = { action?: string; id?: string | null; text?: string | null; extra?: string | null };
+type AgencyArgs = { id: string; name: string; image: string; version: string };
 // Solo los campos del cliente que el portal necesita (los de dinero no se piden)
 const CLIENT_FIELDS = ["id", "name", "contactName", "plan", "postsPerMonth"] as const;
 type Client = { id: string; name: string; contactName?: string | null; plan?: string | null; postsPerMonth?: number | null };
@@ -83,7 +87,7 @@ function today(): string {
 }
 
 async function getData(client: Client) {
-  const [posts, payments, projects, tickets, galleries, reports, reportFiles, contracts] = await Promise.all([
+  const [posts, payments, projects, tickets, galleries, reports, reportFiles, contracts, activityReports] = await Promise.all([
     listAll((nextToken) =>
       db.models.ContentPost.list({ filter: { clientId: { eq: client.id } }, nextToken })
     ),
@@ -104,6 +108,7 @@ async function getData(client: Client) {
     ),
     listAll((nextToken) => db.models.ReportFile.list({ filter: { clientId: { eq: client.id } }, nextToken })),
     listAll((nextToken) => db.models.Contract.list({ filter: { clientId: { eq: client.id } }, nextToken })),
+    listAll((nextToken) => db.models.ActivityReport.list({ filter: { clientId: { eq: client.id } }, nextToken })),
   ]);
 
   const t = today();
@@ -230,9 +235,18 @@ async function getData(client: Client) {
           download: await signedDownload(f.path, f.fileName),
         }))
     ),
+    // Reportes de actividades que se le mandaron
+    activityReports: activityReports.map((r) => ({
+      id: r.id,
+      from: r.from,
+      to: r.to,
+      message: r.message,
+      items: (r.items ?? []).filter(Boolean),
+    })),
     contracts: await Promise.all(
       contracts
-        .filter((c) => CONTRACT_VISIBLE.includes(c.status))
+        // Uno cancelado se sigue mostrando si ya lo había firmado: es su copia
+        .filter((c) => CONTRACT_VISIBLE.includes(c.status) || (c.status === "cancelado" && c.clientSignature))
         .sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))
         .map(async (c) => ({
           id: c.id,
@@ -248,6 +262,9 @@ async function getData(client: Client) {
           fileUrl: c.filePath ? await signedDownload(c.filePath, c.fileName || "contrato.pdf") : null,
           signedUrl: c.signedPath ? await signedDownload(c.signedPath, c.signedName || "contrato-firmado.pdf") : null,
           signedName: c.signedName,
+          version: c.sharedAt,
+          clientSignature: publicSignature(c.clientSignature),
+          agencySignature: publicSignature(c.agencySignature),
         }))
     ),
     paymentInfo: process.env.PAYMENT_INFO ?? "",
@@ -256,6 +273,169 @@ async function getData(client: Client) {
 
 // Los borradores y cancelados no se muestran al cliente
 const CONTRACT_VISIBLE = ["enviado", "firma_recibida", "firmado"];
+
+const publicSignature = (s?: Signature | null) => (s ? { name: s.name, image: s.image, at: s.at } : null);
+
+type Contract = Schema["Contract"]["type"];
+type Evidence = { userId: string; ip: string | null; device: string | null };
+
+/** De dónde viene la llamada, según AppSync (no según la pantalla). */
+function evidenceOf(event: AppSyncResolverEvent<unknown>, sub: string): Evidence {
+  const headers = event.request?.headers ?? {};
+  const identity = event.identity as AppSyncIdentityCognito;
+  return {
+    userId: sub,
+    ip: identity.sourceIp?.[0] ?? null,
+    device: headers["user-agent"]?.slice(0, 300) ?? null,
+  };
+}
+
+const clientContact = async (id: string) =>
+  (await db.models.Client.get({ id }, { selectionSet: ["name", "contactName", "email"] })).data;
+
+const greeting = (name?: string | null) => `Hola${name ? ` ${name.split(" ")[0]}` : ""}`;
+const contractRows = (c: Contract): [string, string][] => [["Contrato", c.number]];
+
+/** Aviso al cliente de que tiene un contrato por firmar. */
+async function notifyPending(contract: Contract) {
+  if (!["enviado", "firma_recibida"].includes(contract.status) || contract.clientSignature) {
+    throw new PortalError("Este contrato no está esperando la firma del cliente");
+  }
+  const client = await clientContact(contract.clientId);
+  const to = client?.email?.trim();
+  if (!to) throw new PortalError("El cliente no tiene correo en su ficha");
+  const access = await listAll((nextToken) =>
+    db.models.PortalAccess.list({ filter: { clientId: { eq: contract.clientId } }, nextToken })
+  );
+  await sendContractEmail({
+    to,
+    subject: `Tienes un contrato por firmar: ${contract.title}`,
+    label: "Por firmar",
+    color: "#b45309",
+    title: contract.title,
+    intro: `${greeting(client?.contactName)}, tu contrato con Simetría está listo. Entra a tu portal para leerlo y firmarlo desde tu celular o computadora.`,
+    rows: contractRows(contract),
+    button: "Leer y firmar",
+    path: `/portal?contrato=${contract.id}`,
+  });
+  return { ok: true, to, linked: access.some((a) => a.enabled !== false && (a.users ?? []).some(Boolean)) };
+}
+
+/** Avisos después de una firma. Si un correo falla, la firma ya quedó guardada. */
+async function notifySigned(contract: Contract, done: boolean, side: "client" | "agency", pdf: Uint8Array) {
+  if (!done && side === "agency") return; // al cliente ya se le avisó al compartirlo
+  const client = await clientContact(contract.clientId);
+  const team = await listAll((nextToken) => db.models.TeamMember.list({ nextToken }));
+  const admins = team
+    .filter((m) => m.email && m.active !== false && ["admin", "desarrollador"].includes(m.role))
+    .map((m) => m.email.trim().toLowerCase());
+  if (admins.length === 0 && process.env.REPLY_TO) admins.push(process.env.REPLY_TO);
+
+  // SES acepta hasta 10 MB por correo; si no cabe, queda el link al portal
+  const attachment =
+    done && pdf.length < 6_500_000 ? { name: `${contract.number}-firmado.pdf`, bytes: pdf } : undefined;
+  const common = { title: contract.title, rows: contractRows(contract), attachment };
+  const mails: ContractEmail[] = [...new Set(admins)].map((to) => ({
+    ...common,
+    to,
+    subject: done
+      ? `Contrato firmado por ambas partes: ${client?.name ?? contract.number}`
+      : `${client?.name ?? "El cliente"} firmó su contrato, falta tu firma`,
+    label: done ? "Firmado" : "Falta tu firma",
+    color: done ? "#047857" : "#b45309",
+    intro: done
+      ? `El contrato con ${client?.name ?? "el cliente"} ya tiene las dos firmas.`
+      : `${client?.name ?? "El cliente"} ya firmó. Revísalo y firma por Simetría para cerrarlo.`,
+    button: done ? "Ver contrato" : "Revisar y firmar",
+    path: `/admin/contratos?contrato=${contract.id}`,
+  }));
+  if (done && client?.email) {
+    mails.push({
+      ...common,
+      to: client.email.trim(),
+      subject: `Tu contrato ya está firmado: ${contract.title}`,
+      label: "Firmado",
+      color: "#047857",
+      intro: `${greeting(client.contactName)}, tu contrato ya tiene las dos firmas. ${
+        attachment ? "Te mandamos tu copia en PDF y también" : "Tu copia"
+      } queda guardada en tu portal.`,
+      button: "Ver mi contrato",
+      path: `/portal?contrato=${contract.id}`,
+    });
+  }
+  const results = await Promise.allSettled(mails.map(sendContractEmail));
+  for (const r of results) if (r.status === "rejected") console.error("No se pudo avisar de la firma", r.reason);
+}
+
+/** Agrega una firma al contrato y guarda el PDF con las firmas que lleva. */
+async function signContract(
+  contract: Contract,
+  side: "client" | "agency",
+  input: { name?: string; image?: string; version?: string },
+  evidence: Evidence
+) {
+  const name = (input.name ?? "").trim().slice(0, 120);
+  const image = input.image ?? "";
+  if (!name) throw new PortalError("Escribe tu nombre completo");
+  if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image) || image.length > 100_000) {
+    throw new PortalError("No se pudo leer la firma. Bórrala y dibújala otra vez.");
+  }
+  if (!["enviado", "firma_recibida"].includes(contract.status)) {
+    throw new PortalError("Este contrato ya no está esperando firmas");
+  }
+  if (contract[`${side}Signature`]) throw new PortalError("Este contrato ya tiene tu firma");
+  // Un archivo firmado a mano ya es la copia firmada: el PDF de aquí lo reemplazaría
+  if (contract.signedPath && !contract.clientSignature && !contract.agencySignature) {
+    throw new PortalError("Este contrato ya tiene una copia firmada en archivo");
+  }
+  // Que nadie firme un texto distinto al que tenía en pantalla
+  if (!contract.sharedAt || input.version !== contract.sharedAt) {
+    throw new PortalError("El contrato cambió. Recarga la página y revísalo antes de firmar.");
+  }
+
+  const bucket = process.env.MEDIA_BUCKET;
+  let file: { name: string; bytes: Uint8Array } | null = null;
+  if (contract.source === "archivo") {
+    if (!contract.filePath) throw new PortalError("El contrato no tiene archivo");
+    const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: contract.filePath }));
+    file = { name: contract.fileName || "contrato", bytes: await object.Body!.transformToByteArray() };
+  } else if (!contract.body) {
+    throw new PortalError("El contrato no tiene texto");
+  }
+  const hash = createHash("sha256")
+    .update(file ? file.bytes : contract.body!)
+    .digest("hex");
+
+  const signature: Signature = { name, image, at: new Date().toISOString(), hash, ...evidence };
+  const client = side === "client" ? signature : contract.clientSignature;
+  const agency = side === "agency" ? signature : contract.agencySignature;
+  const owner = await getClient(contract.clientId);
+  const pdf = await signedContractPdf({
+    number: contract.number,
+    title: contract.title,
+    clientName: owner?.name ?? "",
+    body: contract.body,
+    file,
+    client,
+    agency,
+  });
+  const path = `contratos/${contract.clientId}/firmados/${contract.id}-${hash.slice(0, 12)}.pdf`;
+  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: path, Body: pdf, ContentType: "application/pdf" }));
+
+  const { errors } = await db.models.Contract.update({
+    id: contract.id,
+    [`${side}Signature`]: signature,
+    status: client && agency ? "firmado" : client ? "firma_recibida" : "enviado",
+    signedPath: path,
+    signedName: `${contract.number}-firmado.pdf`,
+    signedAt: signature.at,
+  });
+  if (errors) throw new Error(JSON.stringify(errors));
+  await notifySigned(contract, !!(client && agency), side, pdf).catch((err) =>
+    console.error("No se pudo avisar de la firma", err)
+  );
+  return { ok: true };
+}
 
 type Photo = {
   path: string;
@@ -314,7 +494,7 @@ async function ownedPost(client: Client, id?: string | null) {
   return data;
 }
 
-async function doAction(sub: string, name: string, args: Args) {
+async function doAction(sub: string, name: string, args: Args, evidence: Evidence) {
   const action = args.action ?? "";
 
   // Ligar la cuenta con el código que dio la agencia
@@ -383,7 +563,9 @@ async function doAction(sub: string, name: string, args: Args) {
       if (!contract || contract.clientId !== client.id || !CONTRACT_VISIBLE.includes(contract.status)) {
         throw new PortalError("Contrato no encontrado");
       }
-      if (contract.status === "firmado") throw new PortalError("Este contrato ya está firmado");
+      if (contract.status === "firmado" || contract.clientSignature || contract.agencySignature) {
+        throw new PortalError("Este contrato ya está firmado");
+      }
       const path = (args.extra ?? "").trim();
       // La ruta lleva el id del contrato para que nadie pueda ligar el archivo de otro cliente
       const parts = path.split("/");
@@ -398,6 +580,21 @@ async function doAction(sub: string, name: string, args: Args) {
         signedAt: now,
       });
       return { ok: true };
+    }
+    // Firma del cliente. id = contrato, text = nombre, extra = JSON { image, version }
+    case "signContract": {
+      if (!args.id) throw new PortalError("Falta el contrato");
+      const { data: contract } = await db.models.Contract.get({ id: args.id });
+      if (!contract || contract.clientId !== client.id || !CONTRACT_VISIBLE.includes(contract.status)) {
+        throw new PortalError("Contrato no encontrado");
+      }
+      let extra: { image?: string; version?: string };
+      try {
+        extra = JSON.parse(args.extra ?? "") ?? {};
+      } catch {
+        throw new PortalError("No se pudo leer la firma");
+      }
+      return await signContract(contract, "client", { name: args.text ?? "", ...extra }, evidence);
     }
     case "createTicket": {
       const title = (args.text ?? "").trim();
@@ -473,7 +670,7 @@ async function doAction(sub: string, name: string, args: Args) {
   }
 }
 
-export const handler = async (event: AppSyncResolverEvent<Args>) => {
+export const handler = async (event: AppSyncResolverEvent<Args | AgencyArgs>) => {
   const identity = event.identity as AppSyncIdentityCognito | null;
   const sub = identity?.sub;
   if (!sub) throw new Error("No autorizado");
@@ -489,7 +686,19 @@ export const handler = async (event: AppSyncResolverEvent<Args>) => {
       if (!client) throw new PortalError("Tu cuenta todavía no está ligada a un cliente");
       return await getGallery(client, event.arguments?.id ?? "");
     }
-    return await doAction(sub, event.info.fieldName, event.arguments ?? {});
+    // Estas dos solo las puede llamar el equipo con acceso total (regla en data/resource.ts)
+    if (event.info.fieldName === "notifyContract") {
+      const { data: contract } = await db.models.Contract.get({ id: event.arguments.id ?? "" });
+      if (!contract) throw new PortalError("Contrato no encontrado");
+      return await notifyPending(contract);
+    }
+    if (event.info.fieldName === "signContractAgency") {
+      const args = event.arguments as AgencyArgs;
+      const { data: contract } = await db.models.Contract.get({ id: args.id });
+      if (!contract) throw new PortalError("Contrato no encontrado");
+      return await signContract(contract, "agency", args, evidenceOf(event, sub));
+    }
+    return await doAction(sub, event.info.fieldName, (event.arguments ?? {}) as Args, evidenceOf(event, sub));
   } catch (err) {
     if (err instanceof PortalError) return { ok: false, error: err.message };
     console.error(err);

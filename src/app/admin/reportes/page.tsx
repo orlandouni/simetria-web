@@ -16,6 +16,7 @@ import {
 import { NETWORKS, monthKey, monthLabel, toISODate } from "@/lib/admin/constants";
 import { Button, Card, Empty, Field, PageHeader, inputClass } from "@/components/admin/ui";
 import { canEditReports, useSession } from "@/lib/admin/session";
+import ActivityReports from "@/components/admin/ActivityReports";
 import ReportPreview from "@/components/ReportPreview";
 import { ReportHistory, ReportsByClient } from "@/components/admin/ReportHistory";
 import SocialMetricsPanel, { type SyncedMetrics } from "@/components/admin/SocialMetricsPanel";
@@ -102,7 +103,7 @@ function Reportes() {
   const [recommendations, setRecommendations] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState("");
-  const [view, setView] = useState<"historial" | "capturar">("historial");
+  const [view, setView] = useState<"historial" | "capturar" | "actividades">("historial");
 
   useEffect(() => {
     listClients(session.isAdmin).then(setClients);
@@ -282,6 +283,8 @@ function Reportes() {
                 [
                   ["historial", "Historial"],
                   ["capturar", canEdit ? "Capturar mes" : "Ver por mes"],
+                  // Junta tareas completadas de todos, que solo ven admin y desarrollador
+                  ...(session.canAssign ? ([["actividades", "Actividades"]] as const) : []),
                 ] as const
               ).map(([v, label]) => (
                 <button
@@ -319,6 +322,8 @@ function Reportes() {
         />
       ) : !client ? (
         <Empty>Cargando...</Empty>
+      ) : view === "actividades" && session.canAssign ? (
+        <ActivityReports key={client.id} client={client} />
       ) : view === "historial" ? (
         <ReportHistory
           key={client.id}

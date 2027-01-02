@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { uploadData } from "aws-amplify/storage";
-import { ArrowLeft, Download, FileText, Printer, Upload } from "lucide-react";
+import { ArrowLeft, Download, FileText, PenLine, Printer, Upload } from "lucide-react";
 import { errorMessage } from "@/lib/admin/client";
 import { formatDate, type Option } from "@/lib/admin/constants";
 import { safeFileName } from "@/lib/admin/contracts";
-import ContractDocument from "@/components/ContractDocument";
+import ContractDocument, { type ShownSignature } from "@/components/ContractDocument";
+import SignatureModal from "@/components/SignatureModal";
 import { Badge, Button, Card, Empty, Field, Modal, inputClass } from "@/components/admin/ui";
 
 export type PortalContract = {
@@ -23,6 +24,9 @@ export type PortalContract = {
   fileUrl?: string | null;
   signedUrl?: string | null;
   signedName?: string | null;
+  version?: string | null; // cuándo se compartió: identifica el texto que se firma
+  clientSignature?: ShownSignature | null;
+  agencySignature?: ShownSignature | null;
 };
 
 type Action = (args: { action: string; id?: string; text?: string; extra?: string }) => Promise<void>;
@@ -32,42 +36,94 @@ const STATUS: Record<string, Option> = {
   enviado: { value: "enviado", label: "Falta tu firma", color: "bg-amber-50 text-amber-700 border-amber-300" },
   firma_recibida: { value: "firma_recibida", label: "Firma enviada", color: "bg-azul/10 text-azul border-azul/30" },
   firmado: { value: "firmado", label: "Firmado", color: "bg-emerald-50 text-emerald-700 border-emerald-300" },
+  cancelado: { value: "cancelado", label: "Cancelado", color: "bg-ink/5 text-ink/50 border-ink/15" },
 };
 
 const linkClass = "flex items-center gap-1 text-sm text-azul hover:underline";
 
 export default function PortalContracts({
   contracts,
+  initialId,
   action,
   onDone,
 }: {
   contracts: PortalContract[];
+  initialId?: string | null;
   action: Action;
   onDone: () => void;
 }) {
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialId ?? null);
   const [signing, setSigning] = useState<PortalContract | null>(null);
+  const [uploading, setUploading] = useState<PortalContract | null>(null);
   const open = contracts.find((c) => c.id === openId);
 
-  const signButton = (c: PortalContract) =>
-    c.status !== "firmado" && (
-      <Button className="px-3 py-1.5" onClick={() => setSigning(c)}>
-        <span className="flex items-center gap-1">
-          <Upload size={13} /> {c.signedUrl ? "Cambiar firmado" : "Subir firmado"}
-        </span>
-      </Button>
+  const waiting = (c: PortalContract) => ["enviado", "firma_recibida"].includes(c.status) && !c.clientSignature;
+  // Un archivo ya firmado a mano (sin firmas de aquí) cuenta como su firma
+  const paperCopy = (c: PortalContract) => !!c.signedUrl && !c.agencySignature && !c.clientSignature;
+
+  const signButtons = (c: PortalContract) =>
+    waiting(c) && (
+      <>
+        {!paperCopy(c) && (
+          <Button className="px-3 py-1.5" onClick={() => {
+              // En el contrato abierto lleva a la marca "Firma aquí", al final del texto
+              const mark = document.getElementById("firma-aqui");
+              if (mark) mark.scrollIntoView({ block: "center" });
+              else setSigning(c);
+            }}>
+            <span className="flex items-center gap-1">
+              <PenLine size={13} /> Firmar
+            </span>
+          </Button>
+        )}
+        {!c.agencySignature && (
+          <button onClick={() => setUploading(c)} className="flex items-center gap-1 text-sm text-ink/60 hover:text-ink">
+            <Upload size={14} /> {paperCopy(c) ? "Cambiar archivo firmado" : "O subirlo firmado en papel"}
+          </button>
+        )}
+      </>
     );
 
-  const modal = signing && (
-    <SignedModal
-      contract={signing}
-      action={action}
-      onClose={() => setSigning(null)}
-      onDone={() => {
-        setSigning(null);
-        onDone();
-      }}
-    />
+  const signedLink = (c: PortalContract) =>
+    c.signedUrl &&
+    (paperCopy(c) || c.clientSignature) && (
+      <a href={c.signedUrl} className={linkClass}>
+        <Download size={14} /> Descargar copia firmada
+      </a>
+    );
+
+  const modal = (
+    <>
+      {signing && (
+        <SignatureModal
+          title={`Firmar: ${signing.title}`}
+          defaultName={signing.signerName ?? ""}
+          consent={`Leí el contrato ${signing.number}, estoy de acuerdo con su contenido y acepto firmarlo electrónicamente.`}
+          onClose={() => setSigning(null)}
+          onSign={async (name, image) => {
+            await action({
+              action: "signContract",
+              id: signing.id,
+              text: name,
+              extra: JSON.stringify({ image, version: signing.version }),
+            });
+            setSigning(null);
+            onDone();
+          }}
+        />
+      )}
+      {uploading && (
+        <SignedModal
+          contract={uploading}
+          action={action}
+          onClose={() => setUploading(null)}
+          onDone={() => {
+            setUploading(null);
+            onDone();
+          }}
+        />
+      )}
+    </>
   );
 
   if (open?.body) {
@@ -77,16 +133,24 @@ export default function PortalContracts({
           <button onClick={() => setOpenId(null)} className="flex items-center gap-1 text-sm text-ink/60 hover:text-ink">
             <ArrowLeft size={16} /> Contratos
           </button>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <Button variant="ghost" className="px-3 py-1.5" onClick={() => window.print()}>
               <span className="flex items-center gap-1">
                 <Printer size={13} /> Imprimir o guardar PDF
               </span>
             </Button>
-            {signButton(open)}
+            {signedLink(open)}
+            {signButtons(open)}
           </div>
         </div>
-        <ContractDocument number={open.number} body={open.body} signerName={open.signerName} />
+        <ContractDocument
+          number={open.number}
+          body={open.body}
+          signerName={open.signerName}
+          clientSignature={open.clientSignature}
+          agencySignature={open.agencySignature}
+          onSignHere={waiting(open) && !paperCopy(open) ? { side: "client", sign: () => setSigning(open) } : undefined}
+        />
         {modal}
       </>
     );
@@ -96,7 +160,7 @@ export default function PortalContracts({
   return (
     <>
       <p className="mb-4 text-sm text-ink/60">
-        Aquí está tu copia de cada contrato. Para firmar, imprímelo o fírmalo en digital y sube el archivo.
+        Aquí está tu copia de cada contrato. Léelo completo y fírmalo desde aquí; la copia firmada se queda guardada en esta sección.
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         {contracts.map((c) => (
@@ -112,7 +176,7 @@ export default function PortalContracts({
             <div className="mt-4 flex flex-wrap items-center gap-4">
               {c.body && (
                 <button onClick={() => setOpenId(c.id)} className={linkClass}>
-                  <FileText size={14} /> Ver contrato
+                  <FileText size={14} /> {waiting(c) && !paperCopy(c) ? "Leer y firmar" : "Ver contrato"}
                 </button>
               )}
               {c.fileUrl && (
@@ -120,12 +184,9 @@ export default function PortalContracts({
                   <Download size={14} /> Descargar contrato
                 </a>
               )}
-              {c.signedUrl && (
-                <a href={c.signedUrl} className={linkClass}>
-                  <Download size={14} /> Copia firmada
-                </a>
-              )}
-              {signButton(c)}
+              {signedLink(c)}
+              {/* El contrato con texto se firma desde la vista completa, después de leerlo */}
+              {!c.body && signButtons(c)}
             </div>
           </Card>
         ))}

@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getUrl, remove, uploadData } from "aws-amplify/storage";
-import { ArrowLeft, Download, Plus, Printer, Upload } from "lucide-react";
+import { ArrowLeft, Download, Mail, PenLine, Plus, Printer, Upload } from "lucide-react";
 import {
   adminClient,
   errorMessage,
@@ -27,6 +27,8 @@ import {
   safeFileName,
 } from "@/lib/admin/contracts";
 import ContractDocument from "@/components/ContractDocument";
+import SignatureModal from "@/components/SignatureModal";
+import { useSession } from "@/lib/admin/session";
 import { Badge, Button, Card, Empty, Field, Modal, PageHeader, inputClass } from "@/components/admin/ui";
 
 const FILE_TYPES = ".pdf,.doc,.docx,image/*";
@@ -93,11 +95,12 @@ export default function ContratosPage() {
 
 function Contratos() {
   const router = useRouter();
-  const clientFilter = useSearchParams().get("cliente") ?? "";
+  const params = useSearchParams();
+  const clientFilter = params.get("cliente") ?? "";
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const [viewingId, setViewingId] = useState<string | null>(null);
+  const [viewingId, setViewingId] = useState<string | null>(params.get("contrato")); // link de los correos
   const [editing, setEditing] = useState<Contract | "new" | null>(null);
   const [uploading, setUploading] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
@@ -268,6 +271,21 @@ function Contratos() {
 
 // ---------------- Ver un contrato ----------------
 
+/** Respuesta de la función del portal; si dice que no se pudo, lanza el motivo. */
+function parseResult(raw: unknown) {
+  const res = (typeof raw === "string" ? JSON.parse(raw) : raw) as {
+    ok: boolean;
+    error?: string;
+    to?: string;
+    linked?: boolean;
+  } | null;
+  if (!res?.ok) throw new Error(res?.error ?? "Algo salió mal");
+  return res;
+}
+
+const signedBy = (s?: { name: string; at: string } | null) =>
+  s ? `${s.name}, ${new Date(s.at).toLocaleString("es-MX")}` : "pendiente";
+
 function ContractView({
   contract: c,
   data,
@@ -281,10 +299,15 @@ function ContractView({
   onEdit: () => void;
   onChanged: () => Promise<void>;
 }) {
+  const session = useSession();
   const [busy, setBusy] = useState(false);
+  const [signing, setSigning] = useState(false);
   const client = data.clients.find((x) => x.id === c.clientId);
   const isDraft = c.status === "borrador";
   const isFormat = c.source === "formato";
+  const waiting = ["enviado", "firma_recibida"].includes(c.status);
+  const digital = !!c.clientSignature || !!c.agencySignature;
+  const canSign = waiting && !c.agencySignature && (!c.signedPath || digital);
   const filled = useMemo(() => fill(c, data), [c, data]);
 
   async function run(work: () => Promise<void>) {
@@ -316,17 +339,34 @@ function ContractView({
       !confirm(
         `${warnings.length ? warnings.join("\n") + "\n\n" : ""}¿Compartir el contrato con ${client?.name ?? "el cliente"}? Lo verá en su portal${
           isFormat ? " y el texto ya no cambiará solo" : ""
-        }.`
+        }. ${client?.email ? `Se le avisará por correo a ${client.email}.` : "No tiene correo en su ficha, así que no se le avisará."}`
       )
     )
       return;
-    run(() =>
-      update({
+    run(async () => {
+      await update({
         status: "enviado",
         sharedAt: new Date().toISOString(),
         ...(isFormat ? { body: filled.text, signerName: filled.signerName } : {}),
-      })
-    );
+      });
+      if (client?.email) await notify();
+    });
+  }
+
+  /** Correo de "tienes un contrato por firmar". Si falla, el contrato ya está compartido. */
+  async function notify(sentMessage = false) {
+    try {
+      const { data: raw, errors } = await adminClient.mutations.notifyContract({ id: c.id });
+      if (errors) throw errors;
+      const res = parseResult(raw);
+      if (!res.linked) {
+        alert(
+          `El correo salió a ${res.to}, pero este cliente todavía no entra a su portal. Dale acceso en Clientes > Portal del cliente.`
+        );
+      } else if (sentMessage) alert(`Recordatorio enviado a ${res.to}.`);
+    } catch (err) {
+      alert("El contrato está en el portal del cliente, pero el correo no salió: " + errorMessage(err));
+    }
   }
 
   function markSigned() {
@@ -340,12 +380,12 @@ function ContractView({
   function backToDraft() {
     if (
       !confirm(
-        `El cliente dejará de verlo${c.signedPath ? " y se quitará la copia firmada, porque el texto puede cambiar" : ""}. ¿Regresar a borrador?`
+        `El cliente dejará de verlo${c.signedPath ? " y se quitarán las firmas que ya tiene, porque el texto puede cambiar" : ""}. ¿Regresar a borrador?`
       )
     )
       return;
     run(async () => {
-      await update({ status: "borrador", signedPath: null, signedName: null, signedAt: null, sharedAt: null });
+      await update({ status: "borrador", signedPath: null, signedName: null, signedAt: null, sharedAt: null, clientSignature: null, agencySignature: null });
       if (c.signedPath) await remove({ path: c.signedPath }).catch(console.error);
     });
   }
@@ -360,7 +400,8 @@ function ContractView({
   }
 
   async function handleDelete() {
-    if (!confirm(`¿Eliminar el contrato ${c.number} y sus archivos? No se puede deshacer.`)) return;
+    const signedWarning = c.clientSignature ? " El cliente ya lo firmó y también perderá su copia." : "";
+    if (!confirm(`¿Eliminar el contrato ${c.number} y sus archivos?${signedWarning} No se puede deshacer.`)) return;
     setBusy(true);
     try {
       const { errors } = await adminClient.models.Contract.delete({ id: c.id });
@@ -395,12 +436,32 @@ function ContractView({
               </Button>
             </>
           )}
-          {["enviado", "firma_recibida"].includes(c.status) && (
-            <Button onClick={markSigned} disabled={busy}>
+          {canSign && (
+            <Button onClick={() => setSigning(true)} disabled={busy}>
+              <span className="flex items-center gap-1">
+                <PenLine size={14} /> Firmar por Simetría
+              </span>
+            </Button>
+          )}
+          {waiting && !c.clientSignature && client?.email && (!c.signedPath || digital) && (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                if (confirm(`¿Mandar otra vez el aviso para firmar a ${client.email}?`)) run(() => notify(true));
+              }}
+            >
+              <span className="flex items-center gap-1">
+                <Mail size={14} /> Recordar
+              </span>
+            </Button>
+          )}
+          {waiting && !digital && (
+            <Button variant="ghost" onClick={markSigned} disabled={busy}>
               Marcar como firmado
             </Button>
           )}
-          {!isDraft && (
+          {!isDraft && !(c.clientSignature && !waiting) && (
             <Button variant="ghost" onClick={backToDraft} disabled={busy}>
               Regresar a borrador
             </Button>
@@ -417,7 +478,13 @@ function ContractView({
               variant="danger"
               disabled={busy}
               onClick={() => {
-                if (confirm("¿Cancelar este contrato? El cliente dejará de verlo.")) {
+                if (
+                  confirm(
+                    c.clientSignature
+                      ? "¿Cancelar este contrato? El cliente lo verá como cancelado y conservará su copia."
+                      : "¿Cancelar este contrato? El cliente dejará de verlo."
+                  )
+                ) {
                   run(() => update({ status: "cancelado" }));
                 }
               }}
@@ -455,7 +522,16 @@ function ContractView({
               {c.signedAt ? ` (${new Date(c.signedAt).toLocaleDateString("es-MX")})` : ""}
             </button>
           )}
-          {!isDraft && c.status !== "cancelado" && (
+          {c.status === "firmado" && c.endDate && client && client.contractEndDate !== c.endDate && (
+            <button
+              onClick={() => run(() => offerRenewalDate(c, client))}
+              disabled={busy}
+              className="text-azul hover:underline"
+            >
+              Usar {formatDate(c.endDate)} como fecha de renovación
+            </button>
+          )}
+          {!isDraft && c.status !== "cancelado" && !digital && (
             <label className="flex cursor-pointer items-center gap-1 text-ink/60 hover:text-ink">
               <Upload size={14} /> {c.signedPath ? "Cambiar copia firmada" : "Subir copia firmada"}
               <input
@@ -472,6 +548,11 @@ function ContractView({
             </label>
           )}
         </div>
+        {(digital || waiting) && (
+          <p className="mt-3 text-xs text-ink/60">
+            Firma del cliente: {signedBy(c.clientSignature)} · Firma de Simetría: {signedBy(c.agencySignature)}
+          </p>
+        )}
         {isDraft && isFormat && (
           <div className="mt-4 space-y-1 rounded-sm bg-paper p-3 text-xs text-ink/60">
             <p>Mientras sea borrador, se actualiza solo si cambias los datos del cliente, su cotización o los paquetes.</p>
@@ -493,6 +574,29 @@ function ContractView({
           number={c.number}
           body={isDraft ? filled.text : (c.body ?? "")}
           signerName={isDraft ? filled.signerName : c.signerName}
+          clientSignature={c.clientSignature}
+          agencySignature={c.agencySignature}
+          onSignHere={canSign ? { side: "agency", sign: () => setSigning(true) } : undefined}
+        />
+      )}
+      {signing && (
+        <SignatureModal
+          title={`Firmar ${c.number} por Simetría`}
+          defaultName={session.memberName}
+          consent={`Revisé el contrato con ${client?.name ?? "el cliente"} y lo firmo electrónicamente en nombre de Simetría.`}
+          onClose={() => setSigning(false)}
+          onSign={async (name, image) => {
+            const { data: raw, errors } = await adminClient.mutations.signContractAgency({
+              id: c.id,
+              name,
+              image,
+              version: c.sharedAt ?? "",
+            });
+            if (errors) throw errors;
+            parseResult(raw);
+            setSigning(false);
+            await onChanged();
+          }}
         />
       )}
     </>

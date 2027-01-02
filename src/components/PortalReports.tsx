@@ -5,6 +5,8 @@ import { ArrowLeft, Download, Eye, FileText, Printer } from "lucide-react";
 import { fileSize, monthLabel } from "@/lib/admin/constants";
 import { filterReports, reportYears } from "@/lib/reports";
 import { Button, Empty, inputClass } from "@/components/admin/ui";
+import ActivityReportDoc from "@/components/ActivityReportDoc";
+import { activityTitle, type ActivityItem } from "@/lib/activities";
 import ReportPreview, { type ReportMetrics } from "@/components/ReportPreview";
 
 export type PortalReport = {
@@ -25,22 +27,38 @@ export type PortalReportFile = {
   url?: string | null;
   download?: string | null;
 };
+export type PortalActivityReport = {
+  id: string;
+  from: string;
+  to: string;
+  message?: string | null;
+  items: ActivityItem[];
+};
 
-type Item = { id: string; month: string; title: string; report?: PortalReport; file?: PortalReportFile };
+type Item = {
+  id: string;
+  month: string;
+  title: string;
+  report?: PortalReport;
+  file?: PortalReportFile;
+  activity?: PortalActivityReport;
+};
 
 /** Pestaña Reportes del portal: los de todos los meses, con buscador. */
 export default function PortalReports({
   clientName,
   reports,
   files,
+  activities,
 }: {
   clientName: string;
   reports: PortalReport[];
   files: PortalReportFile[];
+  activities: PortalActivityReport[];
 }) {
   const [search, setSearch] = useState("");
   const [year, setYear] = useState("");
-  const [open, setOpen] = useState<PortalReport | null>(null);
+  const [open, setOpen] = useState<Item | null>(null);
 
   if (open) {
     return (
@@ -55,16 +73,19 @@ export default function PortalReports({
             </span>
           </Button>
         </div>
-        <ReportPreview
-          clientName={clientName}
-          month={open.month}
-          rows={open.metrics}
-          highlights={open.highlights}
-          recommendations={open.recommendations}
-          published={open.published}
-          planned={open.planned}
-          publishedByNetwork={open.publishedByNetwork}
-        />
+        {open.activity && <ActivityReportDoc clientName={clientName} {...open.activity} />}
+        {open.report && (
+          <ReportPreview
+            clientName={clientName}
+            month={open.report.month}
+            rows={open.report.metrics}
+            highlights={open.report.highlights}
+            recommendations={open.report.recommendations}
+            published={open.report.published}
+            planned={open.report.planned}
+            publishedByNetwork={open.report.publishedByNetwork}
+          />
+        )}
       </>
     );
   }
@@ -72,6 +93,7 @@ export default function PortalReports({
   const items: Item[] = [
     ...files.map((f) => ({ id: f.id, month: f.month, title: f.title, file: f })),
     ...reports.map((r) => ({ id: r.id, month: r.month, title: "Reporte de redes sociales", report: r })),
+    ...activities.map((a) => ({ id: a.id, month: a.to.slice(0, 7), title: activityTitle(a), activity: a })),
   ].sort((a, b) => b.month.localeCompare(a.month));
 
   if (items.length === 0) return <Empty>Todavía no hay reportes. Aquí vas a encontrar los de cada mes.</Empty>;
@@ -119,9 +141,9 @@ export default function PortalReports({
                   {it.file?.size ? ` · PDF · ${fileSize(it.file.size)}` : ""}
                 </span>
               </span>
-              {it.report && (
+              {(it.report || it.activity) && (
                 <button
-                  onClick={() => setOpen(it.report!)}
+                  onClick={() => setOpen(it)}
                   className="flex items-center gap-1 text-azul hover:underline"
                 >
                   <Eye size={14} /> Ver

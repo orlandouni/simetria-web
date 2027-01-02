@@ -63,6 +63,14 @@ backend.sendEmail.resources.lambda.role?.attachInlinePolicy(
 // y lee los comprobantes. Solo lectura del bucket.
 backend.storage.resources.bucket.grantRead(backend.portal.resources.lambda);
 backend.portal.addEnvironment("MEDIA_BUCKET", backend.storage.resources.bucket.bucketName);
+// y guarda el PDF de los contratos que se firman en el portal.
+backend.storage.resources.bucket.grantPut(backend.portal.resources.lambda, "contratos/*");
+// Avisa por correo de los contratos: por firmar, firmados por el cliente y completos
+backend.portal.resources.lambda.role?.attachInlinePolicy(
+  new Policy(backend.portal.resources.lambda, "SesSendPolicy", {
+    statements: [new PolicyStatement({ actions: ["ses:SendEmail", "ses:SendRawEmail"], resources: ["*"] })],
+  })
+);
 // Datos para pagar que se muestran en el portal (edítalos aquí)
 backend.portal.addEnvironment(
   "PAYMENT_INFO",

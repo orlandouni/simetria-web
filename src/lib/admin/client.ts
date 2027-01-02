@@ -10,6 +10,7 @@ export type Lead = Schema["ContactSubmission"]["type"];
 export type ContentPost = Schema["ContentPost"]["type"];
 export type MonthlyReport = Schema["MonthlyReport"]["type"];
 export type ReportFile = Schema["ReportFile"]["type"];
+export type ActivityReport = Schema["ActivityReport"]["type"];
 export type PortfolioItem = Schema["PortfolioItem"]["type"];
 export type TeamMember = Schema["TeamMember"]["type"];
 export type Task = Schema["Task"]["type"];

@@ -17,7 +17,7 @@ import {
 } from "@/lib/admin/constants";
 import PortalContracts, { type PortalContract } from "@/components/portal/PortalContracts";
 import { Badge, Button, Card, Empty, Field, Modal, inputClass } from "@/components/admin/ui";
-import PortalReports, { type PortalReport, type PortalReportFile } from "@/components/PortalReports";
+import PortalReports, { type PortalActivityReport, type PortalReport, type PortalReportFile } from "@/components/PortalReports";
 
 type PortalPost = {
   id: string;
@@ -101,6 +101,7 @@ type PortalData = {
   galleries?: PortalGallerySummary[];
   reports?: PortalReport[];
   reportFiles?: PortalReportFile[];
+  activityReports?: PortalActivityReport[];
   contracts?: PortalContract[];
   paymentInfo?: string;
 };
@@ -121,7 +122,11 @@ async function action(args: { action: string; id?: string; text?: string; extra?
 export default function PortalPage() {
   const [data, setData] = useState<PortalData | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("aprobar");
+  // Los correos de contratos llegan con ?contrato=<id>
+  const [contractId] = useState(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("contrato")
+  );
+  const [tab, setTab] = useState<Tab>(contractId ? "contratos" : "aprobar");
 
   const load = useCallback(async () => {
     try {
@@ -202,10 +207,13 @@ export default function PortalPage() {
             clientName={data.client?.name ?? ""}
             reports={data.reports ?? []}
             files={data.reportFiles ?? []}
+            activities={data.activityReports ?? []}
           />
         )}
         {tab === "pagos" && <Payments payments={data.payments ?? []} info={data.paymentInfo} onDone={load} />}
-        {tab === "contratos" && <PortalContracts contracts={data.contracts ?? []} action={action} onDone={load} />}
+        {tab === "contratos" && (
+          <PortalContracts contracts={data.contracts ?? []} initialId={contractId} action={action} onDone={load} />
+        )}
         {tab === "proyectos" && <Projects projects={data.projects ?? []} />}
         {tab === "soporte" && <Support tickets={data.tickets ?? []} onDone={load} />}
       </div>

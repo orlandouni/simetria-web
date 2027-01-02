@@ -159,6 +159,28 @@ const schema = a
       allow.groups(["creador", "fotografo"]).to(["read"]),
     ]),
 
+  ActivityItem: a.customType({
+    kind: a.string().required(), // ver ACTIVITY_KINDS en src/lib/activities.ts
+    date: a.date().required(),
+    title: a.string().required(),
+    detail: a.string(),
+    person: a.string(), // quién lo hizo, solo si se eligió mostrárselo al cliente
+  }),
+
+  // Reporte de lo que todo el equipo hizo para un cliente en un periodo. Al crearlo
+  // ya se ve en el portal. Junta tareas completadas de todos, por eso es solo de ASSIGNERS.
+  ActivityReport: a
+    .model({
+      clientId: a.id().required(),
+      from: a.date().required(),
+      to: a.date().required(),
+      message: a.string(),
+      items: a.ref("ActivityItem").array(),
+      createdBy: a.string(), // nombre de quien lo mandó
+      emailedTo: a.string(), // correo al que se mandó (vacío = solo portal)
+    })
+    .authorization((allow) => [allow.groups(ASSIGNERS)]),
+
   // ---------- Equipo ----------
   // Perfil de cada persona del equipo. Lo crea la propia persona la primera
   // vez que entra al panel, así queda ligado a su usuario (campo owner) y se le
@@ -427,6 +449,18 @@ const schema = a
     })
     .authorization((allow) => [allow.groups(ADMINS)]),
 
+  // Firma hecha en el portal o en el admin. La escribe la función "portal", que
+  // toma la fecha, la cuenta y la IP de la llamada, no de lo que diga la pantalla.
+  ContractSignature: a.customType({
+    name: a.string().required(),
+    image: a.string().required(), // dibujo en PNG (data URL)
+    at: a.datetime().required(),
+    userId: a.string(),
+    ip: a.string(),
+    device: a.string(),
+    hash: a.string().required(), // SHA-256 del texto o archivo que firmó
+  }),
+
   // Mientras es borrador, el formato se llena en pantalla con los datos actuales del
   // cliente. Al compartirlo se guarda el texto final en "body" y ya no cambia solo.
   Contract: a
@@ -435,7 +469,7 @@ const schema = a
       number: a.string().required(), // CTR-2026-001
       title: a.string().required(),
       source: a.string().required(), // formato | archivo
-      // borrador (solo equipo) | enviado | firma_recibida (la subió el cliente) | firmado | cancelado
+      // borrador (solo equipo) | enviado | firma_recibida (firmó el cliente, falta la agencia) | firmado | cancelado
       status: a.string().required(),
       date: a.date().required(),
       startDate: a.date(),
@@ -449,6 +483,8 @@ const schema = a
       fileName: a.string(),
       signedPath: a.string(), // copia firmada (contratos/... del equipo o portal/... del cliente)
       signedName: a.string(),
+      clientSignature: a.ref("ContractSignature"),
+      agencySignature: a.ref("ContractSignature"),
       signedAt: a.datetime(),
       sharedAt: a.datetime(),
       notes: a.string(), // internas, el cliente no las ve
@@ -488,7 +524,7 @@ const schema = a
     .mutation()
     .arguments({
       // link | approvePost | requestChanges | attachReceipt | createTicket | commentTicket
-      // | selectPhoto | approveGallery | galleryChanges | attachSignedContract
+      // | selectPhoto | approveGallery | galleryChanges | attachSignedContract | signContract
       action: a.string().required(),
       id: a.string(),
       text: a.string(),
@@ -496,6 +532,27 @@ const schema = a
     })
     .returns(a.json())
     .authorization((allow) => [allow.group("cliente")])
+    .handler(a.handler.function(portal)),
+
+  // Firma de la agencia en un contrato ya compartido. version = sharedAt que tenía en pantalla.
+  signContractAgency: a
+    .mutation()
+    .arguments({
+      id: a.string().required(),
+      name: a.string().required(),
+      image: a.string().required(),
+      version: a.string().required(),
+    })
+    .returns(a.json())
+    .authorization((allow) => [allow.groups(ADMINS)])
+    .handler(a.handler.function(portal)),
+
+  // Avisa por correo al cliente que tiene un contrato por firmar.
+  notifyContract: a
+    .mutation()
+    .arguments({ id: a.string().required() })
+    .returns(a.json())
+    .authorization((allow) => [allow.groups(ADMINS)])
     .handler(a.handler.function(portal)),
 
   // Envía un correo (recordatorios de pago, cotizaciones) con SES.
